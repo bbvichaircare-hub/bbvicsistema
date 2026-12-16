@@ -4,6 +4,8 @@ import { collection, query, where, getDocs, Timestamp, limit } from 'firebase/fi
 import { db } from '@/lib/firebase'
 import { toast } from 'sonner'
 import { useNavigate } from 'react-router-dom'
+import { RelatorioVendasComissao } from '@/components/RelatorioVendasComissao'
+import { parseDataFlex } from '@/lib/faturas'
 import * as XLSX from 'xlsx'
 import {
   TrendingUp, TrendingDown, DollarSign, Users, Package,
@@ -11,6 +13,7 @@ import {
   ShoppingCart, Award, Target, User, Search, Filter, FileText, ChevronDown, ChevronRight, X, CreditCard, ShoppingBag
 } from 'lucide-react'
 
+const ymdL = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
 const fmt = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits:2, maximumFractionDigits:2 })}`
 const fmtDate = (v: any) => {
   if (!v) return '-'
@@ -35,14 +38,16 @@ export function Relatorios() {
   const { user, isAdmin } = useAuth()
   const navigate = useNavigate()
   const [dataInicio, setDataInicio] = useState<string>(() => {
-    const d = new Date(); d.setDate(1); return d.toISOString().split('T')[0]
+    const d = new Date(); d.setDate(1); return ymdL(d)
   })
-  const [dataFim, setDataFim] = useState<string>(() => new Date().toISOString().split('T')[0])
+  const [dataFim, setDataFim] = useState<string>(() => ymdL(new Date()))
   const [loading, setLoading] = useState(true)
-  const [tab, setTab] = useState<'visao'|'detalhado'|'vendas'|'despesas'|'estoque'|'vendedores'|'clientes'|'auditoria'|'tax'|'shipping'|'pagamentos'|'porproduto'>('visao')
+  const [tab, setTab] = useState<'visao'|'detalhado'|'vendas'|'despesas'|'estoque'|'vendedores'|'clientes'|'auditoria'|'tax'|'shipping'|'pagamentos'|'porproduto'|'comissao'>('visao')
   const [produtoFiltro, setProdutoFiltro] = useState('')
 
   const [invoices, setInvoices] = useState<any[]>([])
+  const [todasFaturas, setTodasFaturas] = useState<any[]>([])
+  const [todosProdutos, setTodosProdutos] = useState<any[]>([])
   const [allInvoicesAberto, setAllInvoicesAberto] = useState<any[]>([])
   const [estimates, setEstimates] = useState<any[]>([])
   const [expenses, setExpenses] = useState<any[]>([])
@@ -109,7 +114,7 @@ export function Relatorios() {
         getDocs(allInvQ),
         getDocs(isAdmin ? adminQ('estimates','data_emissao') : vendQ('estimates','data_emissao')),
         getDocs(isAdmin ? adminQ('expenses','data') : vendQ('expenses','data')),
-        getDocs(query(collection(db,'produtos'), where('ativo','==',true))),
+        getDocs(collection(db,'produtos')),
         getDocs(collection(db,'clientes')),
         isAdmin ? getDocs(query(collection(db,'users'), where('role','==','vendedor'))) : Promise.resolve({ docs: [] } as any),
         isAdmin ? getDocs(adminQ('contas_pagar','data_emissao')) : Promise.resolve({ docs: [] } as any),
@@ -134,7 +139,10 @@ export function Relatorios() {
       setInvoices(invoicesFiltrados)
       setEstimates(estSnap.docs.map(d => ({ id:d.id,...d.data() })))
       setExpenses(expSnap.docs.map(d => ({ id:d.id,...d.data() })))
-      setProdutos(prodSnap.docs.map(d => ({ id:d.id,...d.data() })))
+      const prodAll = prodSnap.docs.map(d => ({ id:d.id,...d.data() })) as any[]
+      setTodosProdutos(prodAll)
+      setProdutos(prodAll.filter((p: any) => p.ativo === true))
+      setTodasFaturas(allInvoices)
       setClientes(cliSnap.docs.map(d => ({ id:d.id,...d.data() })))
       setVendedores(vendSnap.docs.map((d:any) => ({ ...d.data(), id: d.id, uid: d.id })))
       setContasPagar(cpSnap.docs.map((d:any) => ({ id:d.id,...d.data() })))
@@ -624,6 +632,7 @@ export function Relatorios() {
     { id:'visao', label:'Visão Geral', icon:BarChart2 },
     { id:'detalhado', label:'Detalhado', icon:FileText },
     { id:'vendas', label:'Vendas', icon:Receipt },
+    ...(isAdmin ? [{ id:'comissao', label:'Vendas & Comissão', icon:Award }] : []),
     { id:'despesas', label:'Despesas', icon:TrendingDown },
     { id:'estoque', label:'Estoque', icon:Package },
     ...(isAdmin ? [
@@ -683,11 +692,13 @@ export function Relatorios() {
         </div>
         <div className="flex gap-1.5 flex-wrap">
           {[
-            { label: 'Hoje', fn: () => { const t = new Date().toISOString().split('T')[0]; setDataInicio(t); setDataFim(t) } },
-            { label: '7 dias', fn: () => { const t = new Date(); const s = new Date(t); s.setDate(s.getDate()-6); setDataInicio(s.toISOString().split('T')[0]); setDataFim(t.toISOString().split('T')[0]) } },
-            { label: 'Mês atual', fn: () => { const t = new Date(); const s = new Date(t.getFullYear(), t.getMonth(), 1); setDataInicio(s.toISOString().split('T')[0]); setDataFim(t.toISOString().split('T')[0]) } },
-            { label: 'Mês ant.', fn: () => { const t = new Date(); const s = new Date(t.getFullYear(), t.getMonth()-1, 1); const e = new Date(t.getFullYear(), t.getMonth(), 0); setDataInicio(s.toISOString().split('T')[0]); setDataFim(e.toISOString().split('T')[0]) } },
-            { label: 'Este ano', fn: () => { const t = new Date(); const s = new Date(t.getFullYear(), 0, 1); setDataInicio(s.toISOString().split('T')[0]); setDataFim(t.toISOString().split('T')[0]) } },
+            { label: 'Hoje', fn: () => { const t = ymdL(new Date()); setDataInicio(t); setDataFim(t) } },
+            { label: 'Esta semana', fn: () => { const t = new Date(); const s = new Date(t); s.setDate(t.getDate() - ((t.getDay() + 6) % 7)); setDataInicio(ymdL(s)); setDataFim(ymdL(t)) } },
+            { label: 'Semana ant.', fn: () => { const t = new Date(); const s = new Date(t); s.setDate(t.getDate() - ((t.getDay() + 6) % 7) - 7); const e = new Date(s); e.setDate(s.getDate() + 6); setDataInicio(ymdL(s)); setDataFim(ymdL(e)) } },
+            { label: '7 dias', fn: () => { const t = new Date(); const s = new Date(t); s.setDate(s.getDate()-6); setDataInicio(ymdL(s)); setDataFim(ymdL(t)) } },
+            { label: 'Mês atual', fn: () => { const t = new Date(); const s = new Date(t.getFullYear(), t.getMonth(), 1); setDataInicio(ymdL(s)); setDataFim(ymdL(t)) } },
+            { label: 'Mês ant.', fn: () => { const t = new Date(); const s = new Date(t.getFullYear(), t.getMonth()-1, 1); const e = new Date(t.getFullYear(), t.getMonth(), 0); setDataInicio(ymdL(s)); setDataFim(ymdL(e)) } },
+            { label: 'Este ano', fn: () => { const t = new Date(); const s = new Date(t.getFullYear(), 0, 1); setDataInicio(ymdL(s)); setDataFim(ymdL(t)) } },
           ].map(btn => (
             <button key={btn.label} onClick={btn.fn}
               className="px-2.5 py-1 rounded-lg bg-gray-50 border border-gray-200 text-xs text-gray-600 hover:bg-[#6F2738] hover:text-white hover:border-[#6F2738] transition">
@@ -896,7 +907,17 @@ export function Relatorios() {
           {tab==='vendas' && (
             <div className="space-y-4">
               {/* Métricas rápidas */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                {(() => {
+                  const vend = todasFaturas.filter((f: any) => {
+                    if (['cancelado','rascunho'].includes(f.status)) return false
+                    if (filtroVendedor !== 'todos' && f.vendedor_id !== filtroVendedor) return false
+                    const d = parseDataFlex(f.data_emissao || f.created_at || f.data_criacao)
+                    if (!d) return false
+                    const y = ymdL(d); return y >= dataInicio && y <= dataFim
+                  })
+                  return <div className={cardCls}><p className="text-xs text-gray-400 uppercase font-semibold mb-1">Valor Vendido</p><p className="text-2xl font-bold text-blue-600">{fmt(vend.reduce((s: number, f: any) => s + (Number(f.total) || 0), 0))}</p><p className="text-xs text-gray-400">{vend.length} fatura(s) emitidas</p></div>
+                })()}
                 <div className={cardCls}><p className="text-xs text-gray-400 uppercase font-semibold mb-1">Total Faturas</p><p className="text-2xl font-bold text-gray-900">{invoices.length}</p></div>
                 <div className={cardCls}><p className="text-xs text-gray-400 uppercase font-semibold mb-1">Receita Realizada</p><p className="text-2xl font-bold text-green-600">{fmt(receitaFaturas)}</p></div>
                 <div className={cardCls}><p className="text-xs text-gray-400 uppercase font-semibold mb-1">Ticket Médio</p><p className="text-2xl font-bold text-amber-600">{fmt(ticketMedio)}</p></div>
@@ -2063,6 +2084,11 @@ export function Relatorios() {
               </div>
             )
           })()}
+          {tab==='comissao' && isAdmin && (
+            <RelatorioVendasComissao faturas={todasFaturas} produtos={todosProdutos} vendedores={vendedores}
+              dataInicio={dataInicio} dataFim={dataFim} filtroVendedor={filtroVendedor} />
+          )}
+
           {tab==='porproduto' && (() => {
             const todosItens: any[] = []
             invoices.forEach((f:any) => {
