@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import { collection, query, where, getDocs, orderBy, updateDoc, doc, addDoc, Timestamp, getDoc, deleteDoc, deleteField } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
+import { movimentarEstoqueItens } from '@/lib/estoque'
 // kpiUtils usado via faturaAtrasada local (mais abrangente)
 import { formatCurrency } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -75,6 +76,10 @@ export function Invoices() {
   const [parcelaDataPgto, setParcelaDataPgto] = useState(() => new Date().toISOString().split('T')[0])
   const [salvandoParcelaItem, setSalvandoParcelaItem] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState<{id: string; numero: string; cliente: string} | null>(null)
+  const [devolverEstoque, setDevolverEstoque] = useState(false)
+  useEffect(() => {
+    if (deleteConfirm) setDevolverEstoque(invoices.find(i => i.id === deleteConfirm.id)?.estoque_baixado === true)
+  }, [deleteConfirm])
   const [deleting, setDeleting] = useState(false)
   const [modalBaixa, setModalBaixa] = useState<Invoice | null>(null)
   const [baixaFormaPgto, setBaixaFormaPgto] = useState('')
@@ -310,7 +315,13 @@ export function Invoices() {
     if (!deleteConfirm) return
     setDeleting(true)
     try {
+      const invDel: any = invoices.find(i => i.id === deleteConfirm.id)
       await deleteDoc(doc(db, 'invoices', deleteConfirm.id))
+      if (devolverEstoque && invDel) {
+        const r = await movimentarEstoqueItens(invDel.items || invDel.itens || [], 1, `Fatura ${deleteConfirm.numero} excluída — devolução`)
+        if (r.falhas > 0) toast.error('Fatura excluída, mas parte do estoque não foi devolvida. Confira no Estoque.')
+        else if (r.ok > 0) toast.success(`Estoque devolvido (${r.ok} produto(s)).`)
+      }
       // Remove from contas_receber too
       const crSnap = await getDocs(query(collection(db, 'contas_receber'), where('invoice_id', '==', deleteConfirm.id)))
       for (const crDoc of crSnap.docs) {
@@ -1366,6 +1377,12 @@ export function Invoices() {
                 <p className="text-sm text-gray-500">Esta ação não pode ser desfeita.</p>
               </div>
             </div>
+            <label className="flex items-start gap-2 text-sm text-gray-700 bg-gray-50 rounded-xl p-3 mb-4">
+              <input type="checkbox" className="mt-0.5" checked={devolverEstoque} onChange={e => setDevolverEstoque(e.target.checked)} />
+              <span>Devolver os produtos desta fatura ao estoque
+                <span className="block text-xs text-gray-400">{invoices.find(i => i.id === deleteConfirm.id)?.estoque_baixado ? 'O estoque desta fatura foi baixado na venda.' : 'Fatura antiga: o sistema não sabe se o estoque foi baixado. Marque só se tiver certeza.'}</span>
+              </span>
+            </label>
             <p className="text-sm text-gray-600 mb-6">
               Tem certeza que deseja excluir a fatura <span className="font-semibold text-gray-900">{deleteConfirm.numero}</span> de <span className="font-semibold">{deleteConfirm.cliente}</span>?
             </p>

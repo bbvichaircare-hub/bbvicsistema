@@ -2,6 +2,7 @@
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { doc, getDoc, addDoc, updateDoc, collection, getDocs, Timestamp, query, where } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
+import { baixarEstoqueFatura } from '@/lib/estoque'
 import { formatCurrency } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
 import { toast } from 'sonner'
@@ -467,7 +468,7 @@ export function EstimateForm() {
     setSaving(true)
     try {
       const invoiceNumero = `INV-${Date.now()}`
-      await addDoc(collection(db, 'invoices'), {
+      const novaFaturaRef = await addDoc(collection(db, 'invoices'), {
         numero: invoiceNumero,
         cliente_id: cliente.id || '',
         cliente_nome: cliente.nome,
@@ -488,33 +489,8 @@ export function EstimateForm() {
         created_at: Timestamp.now(),
       })
       if (id) await updateDoc(doc(db, 'estimates', id), { status: 'aprovado', invoice_gerado: invoiceNumero })
-      // Stock deduction on conversion
-      try {
-        const { collection: col, addDoc: add, doc: d, updateDoc: up, Timestamp: T, getDoc: gdc } = await import('firebase/firestore')
-        const { db: database } = await import('@/lib/firebase')
-        for (const item of items) {
-          if (!item.produto_id) continue
-          try {
-            const prodSnap = await gdc(d(database, 'produtos', item.produto_id))
-            if (!prodSnap.exists()) continue
-            const prod = prodSnap.data()
-            const qtd = item.quantidade || 1
-            const estoque_antes = prod.estoque || 0
-            const estoque_depois = Math.max(0, estoque_antes - qtd)
-            await up(d(database, 'produtos', item.produto_id), { estoque: estoque_depois })
-            await add(col(database, 'movimentos_estoque'), {
-              produto_id: item.produto_id,
-              produto_nome: item.produto_nome || prod.nome,
-              tipo: 'venda',
-              quantidade: qtd,
-              estoque_antes,
-              estoque_depois,
-              observacao: `Conversão orçamento → fatura ${invoiceNumero}`,
-              created_at: T.now(),
-            })
-          } catch(e) { console.error('Erro mov venda:', e) }
-        }
-      } catch(e) { console.error('Erro deducao estoque:', e) }
+      // Baixa de estoque (desmembra kits)
+      try { await baixarEstoqueFatura(novaFaturaRef.id, items, `Conversão orçamento → fatura ${invoiceNumero}`) } catch(e) { console.error('Erro deducao estoque:', e) }
       toast.success(`Fatura ${invoiceNumero} criada!`)
       navigate('/invoices')
     } catch { toast.error('Erro ao converter') } finally { setSaving(false) }

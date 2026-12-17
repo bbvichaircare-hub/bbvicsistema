@@ -268,6 +268,7 @@ export interface Invoice {
   numero_parcelas?: number;
   parcelas?: Parcela[];
   recorrente_id?: string;
+  estoque_baixado?: boolean;
   eh_recorrente?: boolean;
   estimate_id?: string;
   notificacao_enviada_em?: any;
