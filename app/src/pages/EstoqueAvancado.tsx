@@ -12,6 +12,7 @@ import { InventarioModal } from '@/components/InventarioModal';
 import { useConfirmarSenha } from '@/components/ConfirmarSenha';
 import { KitItensEditor } from '@/components/KitItensEditor';
 import { EstoqueMinimoModal } from '@/components/EstoqueMinimoModal';
+import { EdicaoMassaModal } from '@/components/EdicaoMassaModal';
 import { vendidosPorProduto, minimoUmMes, ehKitConfigurado } from '@/lib/vendasProduto';
 
 interface ProdutoForm {
@@ -216,6 +217,7 @@ export function EstoqueAvancado() {
   const [zerando, setZerando] = useState(false);
   const [showInventario, setShowInventario] = useState(false);
   const [showMinimo, setShowMinimo] = useState(false);
+  const [showMassa, setShowMassa] = useState(false);
   // Mínimo para 1 mês (média dos últimos 3 meses), calculado uma vez ao abrir a tela
   const MESES_MEDIA = 3;
   const [vendidos3m, setVendidos3m] = useState<Record<string, number> | null>(null);
@@ -583,6 +585,7 @@ export function EstoqueAvancado() {
   return (
     <div className="space-y-6">
       {modalSenha}
+      {showMassa && <EdicaoMassaModal produtos={produtos} onClose={() => setShowMassa(false)} onSaved={fetchProdutos} />}
       {showMinimo && <EstoqueMinimoModal produtos={produtos} onClose={() => setShowMinimo(false)} onSaved={fetchProdutos} />}
       {showInventario && <InventarioModal produtos={produtos} onClose={() => setShowInventario(false)} onSaved={() => { fetchProdutos(); fetchMovimentos(); }} />}
       <div className="flex items-center justify-between flex-wrap gap-3">
@@ -605,6 +608,9 @@ export function EstoqueAvancado() {
               <input ref={importRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleImport}/>
               <button onClick={comSenha('Abrir o Modo Inventário', () => setShowInventario(true))} className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#6F2738] text-white text-sm hover:opacity-90" title="Digitar a contagem de todos os produtos e salvar de uma vez">
                 <SlidersHorizontal className="w-4 h-4"/> Modo Inventário
+              </button>
+              <button onClick={comSenha('Editar produtos em massa', () => setShowMassa(true))} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[#6F2738]/50 text-[#6F2738] text-sm hover:bg-[#6F2738]/5" title="Editar nome, categoria, preços, mínimo e comissão de vários produtos">
+                <Edit2 className="w-4 h-4"/> Editar em massa
               </button>
               <button onClick={comSenha('Calcular estoque mínimo automático', () => setShowMinimo(true))} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[#6F2738]/50 text-[#6F2738] text-sm hover:bg-[#6F2738]/5" title="Estoque mínimo = média de vendas por mês">
                 <TrendingUp className="w-4 h-4"/> Estoque mínimo automático
