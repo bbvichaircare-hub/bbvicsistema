@@ -3,7 +3,7 @@ import { doc, getDoc, setDoc, Timestamp } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
 import { useAuth } from '@/contexts/AuthContext'
 import { toast } from 'sonner'
-import { Save, Loader2, DollarSign, CreditCard, Smartphone, Banknote, MessageSquare, ChevronDown, ChevronUp, FileText } from 'lucide-react'
+import { Save, Loader2, DollarSign, CreditCard, Smartphone, Banknote, MessageSquare, ChevronDown, ChevronUp, FileText , Package } from 'lucide-react'
 
 interface PagamentoConfig {
   venmo_username: string
@@ -126,16 +126,20 @@ export function Configuracoes() {
   const [saving, setSaving] = useState(false)
   const [savingMsg, setSavingMsg] = useState(false)
   const [savingEmp, setSavingEmp] = useState(false)
+  const [bloquearSemEstoque, setBloquearSemEstoque] = useState(false)
+  const [savingEstoque, setSavingEstoque] = useState(false)
 
   useEffect(() => { loadConfig() }, [])
 
   const loadConfig = async () => {
     try {
-      const [snapPag, snapMsg, snapEmp] = await Promise.all([
+      const [snapPag, snapMsg, snapEmp, snapEst] = await Promise.all([
         getDoc(doc(db, 'configuracoes', 'pagamentos')),
         getDoc(doc(db, 'configuracoes', 'mensagens')),
         getDoc(doc(db, 'configuracoes', 'empresa')),
+        getDoc(doc(db, 'configuracoes', 'estoque')),
       ])
+      setBloquearSemEstoque(snapEst.exists() && snapEst.data().bloquear_venda_sem_estoque === true)
       if (snapPag.exists()) setConfig({ ...DEFAULT_CONFIG, ...snapPag.data() } as PagamentoConfig)
       if (snapMsg.exists()) setMensagens({ ...DEFAULT_MENSAGENS, ...snapMsg.data() } as MensagensConfig)
       if (snapEmp.exists()) setEmpresa({ ...DEFAULT_EMPRESA, ...snapEmp.data() } as EmpresaConfig)
@@ -173,6 +177,18 @@ export function Configuracoes() {
     finally { setSavingEmp(false) }
   }
 
+  const alternarBloqueio = async () => {
+    if (!isAdmin) return
+    const novo = !bloquearSemEstoque
+    setSavingEstoque(true)
+    try {
+      await setDoc(doc(db, 'configuracoes', 'estoque'), { bloquear_venda_sem_estoque: novo, updated_at: Timestamp.now() }, { merge: true })
+      setBloquearSemEstoque(novo)
+      toast.success(novo ? 'Bloqueio ligado: venda sem estoque não será salva.' : 'Bloqueio desligado: o sistema só avisa quando faltar estoque.')
+    } catch { toast.error('Erro ao salvar') }
+    finally { setSavingEstoque(false) }
+  }
+
   const toggle = (field: keyof PagamentoConfig) => setConfig(c => ({ ...c, [field]: !c[field] }))
 
   if (loading) return <div className="flex justify-center p-10"><Loader2 className="w-6 h-6 animate-spin text-[#6F2738]" /></div>
@@ -185,6 +201,25 @@ export function Configuracoes() {
           <h1 className="text-2xl font-semibold text-gray-900">Configurações</h1>
           <p className="text-gray-500 text-sm mt-0.5">Métodos de pagamento e mensagens WhatsApp</p>
         </div>
+      </div>
+
+      {/* ── ESTOQUE ── */}
+      <div className="bg-white rounded-xl border border-gray-200 shadow-sm p-5 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${bloquearSemEstoque ? 'bg-red-50' : 'bg-gray-50'}`}>
+            <Package className={`w-5 h-5 ${bloquearSemEstoque ? 'text-red-600' : 'text-gray-400'}`} />
+          </div>
+          <div>
+            <p className="font-semibold text-gray-900">Bloquear venda sem estoque</p>
+            <p className="text-xs text-gray-400">{bloquearSemEstoque
+              ? 'Ligado: fatura com produto sem estoque suficiente não é salva (kits conferem os produtos de dentro).'
+              : 'Desligado: o sistema avisa o que falta e pergunta se quer vender mesmo assim.'}</p>
+          </div>
+        </div>
+        <button onClick={alternarBloqueio} disabled={savingEstoque} aria-label="Bloquear venda sem estoque"
+          className={`relative w-12 h-7 rounded-full transition-colors flex-shrink-0 disabled:opacity-50 ${bloquearSemEstoque ? 'bg-red-600' : 'bg-gray-300'}`}>
+          <span className={`absolute top-1 w-5 h-5 bg-white rounded-full shadow transition-all ${bloquearSemEstoque ? 'left-6' : 'left-1'}`} />
+        </button>
       </div>
 
       {/* ── CABEÇALHO DO PDF ── */}
