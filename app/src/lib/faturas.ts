@@ -223,3 +223,18 @@ export function recebidoNoPeriodo(inv: any, inicio: Date, fim: Date): number {
   }
   return 0
 }
+
+/**
+ * Quantidade, preço unitário e total de um item de fatura/orçamento,
+ * aceitando os nomes de campo usados ao longo do tempo
+ * (preco_unitario, preco, preco_venda, valor_unitario; subtotal/total).
+ * Se não houver preço unitário, usa o total do item ÷ quantidade.
+ */
+export function valoresItem(i: any): { qtd: number; unit: number; total: number } {
+  const n = (v: any) => { const x = typeof v === 'string' ? parseFloat(v.replace(',', '.')) : v; return typeof x === 'number' && isFinite(x) ? x : 0 }
+  const qtd = n(i?.quantidade ?? i?.qty) || 1
+  let unit = n(i?.preco_unitario) || n(i?.preco) || n(i?.preco_venda) || n(i?.valor_unitario) || n(i?.price)
+  const totItem = n(i?.subtotal) || n(i?.total) || n(i?.valor_total)
+  if (!unit && totItem) unit = totItem / qtd
+  return { qtd, unit, total: unit ? unit * qtd : totItem }
+}
