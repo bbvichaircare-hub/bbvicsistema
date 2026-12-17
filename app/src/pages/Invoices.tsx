@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
-import { collection, query, where, getDocs, orderBy, updateDoc, doc, addDoc, Timestamp, getDoc, deleteDoc, deleteField } from 'firebase/firestore'
+import { collection, query, where, getDocs, updateDoc, doc, addDoc, Timestamp, getDoc, deleteDoc, deleteField } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
+import { useLiveCollection } from '@/lib/liveCollection'
 import { movimentarEstoqueItens } from '@/lib/estoque'
 // kpiUtils usado via faturaAtrasada local (mais abrangente)
 import { formatCurrency } from '@/lib/utils'
@@ -102,43 +103,22 @@ export function Invoices() {
   const [corrigirData, setCorrigirData] = useState(() => new Date().toISOString().split('T')[0])
   const [salvandoCorrigir, setSalvandoCorrigir] = useState(false)
 
-  useEffect(() => { fetchInvoices() }, [user, isAdmin])
 
-  const fetchInvoices = async () => {
-    if (!user) return
-    try {
-      setLoading(true)
-      const verTodos = isAdmin || user?.ver_todos_clientes === true
-      let q = verTodos
-        ? query(collection(db, 'invoices'), orderBy('created_at', 'desc'))
-        : query(collection(db, 'invoices'), where('vendedor_id', '==', user.uid), orderBy('created_at', 'desc'))
-      let snap = await getDocs(q)
-      const list = snap.docs.map(d => ({ id: d.id, ...d.data() })) as Invoice[]
-      setInvoices(list)
-    } catch (error: any) {
-      console.error('Erro ao buscar faturas:', error)
-      // Fallback sem orderBy se faltar índice
-      try {
-        const verTodos = isAdmin || user?.ver_todos_clientes === true
-        const q2 = verTodos
-          ? collection(db, 'invoices')
-          : query(collection(db, 'invoices'), where('vendedor_id', '==', user.uid))
-        const snap2 = await getDocs(q2)
-        let list2 = snap2.docs.map(d => ({ id: d.id, ...d.data() })) as Invoice[]
-        list2.sort((a, b) => {
-          const ta = (a as any).created_at?.toDate?.() ?? new Date(0)
-          const tb = (b as any).created_at?.toDate?.() ?? new Date(0)
-          return tb.getTime() - ta.getTime()
-        })
-        setInvoices(list2)
-        toast.warning('Faturas carregadas sem ordenação (índice pendente)')
-      } catch (error2: any) {
-        toast.error('Erro ao carregar faturas: ' + (error2.message || 'verifique permissões'))
-      }
-    } finally {
-      setLoading(false)
-    }
-  }
+  // Conexão ao vivo compartilhada: baixa uma vez e depois só recebe o que mudou
+  const verTodosLive = isAdmin || user?.ver_todos_clientes === true
+  const live = useLiveCollection(
+    user ? `invoices:${verTodosLive ? 'todos' : 'v:' + user.uid}` : null,
+    user ? (verTodosLive ? query(collection(db, 'invoices')) : query(collection(db, 'invoices'), where('vendedor_id', '==', user.uid))) : null,
+  )
+  useEffect(() => {
+    if (live.loading) { setLoading(true); return }
+    if (live.error) toast.error('Erro ao carregar faturas: ' + (live.error.message || 'verifique permissões'))
+    const ms = (v: any) => v?.toDate?.()?.getTime?.() ?? (typeof v?.seconds === 'number' ? v.seconds * 1000 : 0)
+    // igual à versão anterior: a lista ordenada por created_at não incluía registros sem esse campo
+    setInvoices(live.docs.filter((d: any) => 'created_at' in d).sort((a: any, b: any) => ms(b.created_at) - ms(a.created_at)) as any)
+    setLoading(false)
+  }, [live.docs, live.loading, live.error])
+
 
   const handleMarcarPago = (inv: Invoice) => {
     setBaixaData(new Date().toISOString().split('T')[0])

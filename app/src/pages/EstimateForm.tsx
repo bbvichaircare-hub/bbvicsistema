@@ -1,7 +1,8 @@
 ﻿import { useEffect, useState, useRef } from 'react'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
-import { doc, getDoc, addDoc, updateDoc, collection, getDocs, Timestamp, query, where } from 'firebase/firestore'
+import { doc, getDoc, addDoc, updateDoc, collection, Timestamp, query, where } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
+import { obterLista } from '@/lib/liveCollection'
 import { KitEscolhaPicker, ehOfertaEscolha, totalNecessario, composicaoParaItem, textoComposicao } from '@/components/KitEscolhaPicker'
 import { baixarEstoqueFatura } from '@/lib/estoque'
 import { formatCurrency } from '@/lib/utils'
@@ -179,7 +180,7 @@ export function EstimateForm() {
       const clientesQuery = !verTodos
         ? query(clientesRef, where('vendedor_id', '==', user?.uid))
         : clientesRef
-      const snap = await getDocs(clientesQuery)
+      const snap = { docs: (await obterLista(verTodos ? 'clientes:todos' : 'clientes:v:' + user?.uid, clientesQuery as any)).map((x: any) => ({ id: x.id, data: () => x })) }
       const lista = snap.docs.map(d => ({ id: d.id, ...(d.data() as object) })) as Cliente[]
       setClientes(lista)
       if (!id) {
@@ -196,7 +197,7 @@ export function EstimateForm() {
 
   const loadProdutos = async () => {
     try {
-      const snap = await getDocs(collection(db, 'produtos'))
+      const snap = { docs: (await obterLista('produtos:todos', collection(db, 'produtos'))).map((x: any) => ({ id: x.id, data: () => x })) }
       setProdutos(snap.docs.map(d => ({ id: d.id, ...(d.data() as object) })) as Produto[])
     } catch { console.error('Erro ao carregar produtos') }
   }

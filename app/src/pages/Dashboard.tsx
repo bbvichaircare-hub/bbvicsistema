@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import { useAuth } from "@/contexts/AuthContext"
-import { collection, query, where, getDocs, doc, updateDoc } from "firebase/firestore"
+import { collection, query, where, getDocs, doc, updateDoc, getCountFromServer } from "firebase/firestore"
+import { useLiveCollection } from "@/lib/liveCollection"
 import { db } from "@/lib/firebase"
 import { calcularReceitaMes, calcularAReceber, calcularAReceberQtd } from '@/lib/kpiUtils'
 import { formatCurrency } from "@/lib/utils"
@@ -63,7 +64,31 @@ export function Dashboard() {
   const [selecionadosLembrete, setSelecionadosLembrete] = useState<Set<string>>(new Set())
   const [enviandoLembretes, setEnviandoLembretes] = useState(false)
 
-  useEffect(() => { fetchDados() }, [user, isAdmin])
+  // Conexões ao vivo compartilhadas (as mesmas consultas de antes; só não relê tudo a cada visita)
+  const uidKey = user?.uid ? (isAdmin ? 'todos' : 'v:' + user.uid) : null
+  const invLive = useLiveCollection(uidKey && `invoices:${uidKey}`, user ? (isAdmin ? query(collection(db, "invoices")) : query(collection(db, "invoices"), where("vendedor_id", "==", user.uid))) : null)
+  const expLive = useLiveCollection(uidKey && `expenses:${uidKey}`, user ? (isAdmin ? query(collection(db, "expenses")) : query(collection(db, "expenses"), where("vendedor_id", "==", user.uid))) : null)
+  const estLive = useLiveCollection(uidKey && `estimates:${uidKey}`, user ? (isAdmin ? query(collection(db, "estimates")) : query(collection(db, "estimates"), where("vendedor_id", "==", user.uid))) : null)
+  const prodLive = useLiveCollection(user ? 'produtos:todos' : null, user ? query(collection(db, 'produtos')) : null)
+  const [clientesCount, setClientesCount] = useState<number | null>(null)
+  const lembretesAutoAbertos = useRef(false)
+  const selecaoInicial = useRef(false)
+  const telefonesCache = useRef<Record<string, string>>({})
+
+  // Clientes: só a contagem (antes baixava todos os clientes para contar)
+  useEffect(() => {
+    if (!user) return
+    const cliQ = isAdmin ? query(collection(db, "clientes")) : query(collection(db, "clientes"), where("vendedor_id", "==", user.uid))
+    getCountFromServer(cliQ).then(r => setClientesCount(r.data().count)).catch(() =>
+      getDocs(cliQ).then(s => setClientesCount(s.size)).catch(() => setClientesCount(0)))
+  }, [user?.uid, isAdmin])
+
+  const carregando = invLive.loading || expLive.loading || estLive.loading || prodLive.loading || clientesCount === null
+  useEffect(() => {
+    if (!user) return
+    if (carregando) { setLoading(true); return }
+    fetchDados()
+  }, [carregando, invLive.docs, expLive.docs, estLive.docs, prodLive.docs, clientesCount])
   useEffect(() => {
     if (allInvoicesCache.length > 0) {
       calcularLucroProdutos(allInvoicesCache, prodMapCache, dataInicioLucro, dataFimLucro)
@@ -158,7 +183,6 @@ export function Dashboard() {
 
   const fetchDados = async () => {
     try {
-      setLoading(true)
       const hoje = new Date(); hoje.setHours(23, 59, 59, 999)
       const hojeInicio = new Date(); hojeInicio.setHours(0, 0, 0, 0)
       const mesAtual = hojeInicio.getMonth() + 1
@@ -168,18 +192,10 @@ export function Dashboard() {
       const iniAnt = new Date(anoAtual, mesAtual - 2, 1)
       const fimAnt = new Date(anoAtual, mesAtual - 1, 0, 23, 59, 59)
 
-      const invQ = isAdmin ? query(collection(db, "invoices")) : query(collection(db, "invoices"), where("vendedor_id", "==", user?.uid))
-      const expQ = isAdmin ? query(collection(db, "expenses")) : query(collection(db, "expenses"), where("vendedor_id", "==", user?.uid))
-      const estQ = isAdmin ? query(collection(db, "estimates")) : query(collection(db, "estimates"), where("vendedor_id", "==", user?.uid))
-      const cliQ = isAdmin ? query(collection(db, "clientes")) : query(collection(db, "clientes"), where("vendedor_id", "==", user?.uid))
-
-      const [invSnap, expSnap, estSnap, cliSnap] = await Promise.all([
-        getDocs(invQ), getDocs(expQ), getDocs(estQ), getDocs(cliQ),
-      ])
-
-      const allInvoices  = invSnap.docs.map(d => ({ id: d.id, ...d.data() } as any))
-      const allExpenses   = expSnap.docs.map(d => ({ id: d.id, ...d.data() } as any))
-      const allEstimates  = estSnap.docs.map(d => ({ id: d.id, ...d.data() } as any))
+      const allInvoices: any[]  = invLive.docs
+      const allExpenses: any[]  = expLive.docs
+      const allEstimates: any[] = estLive.docs
+      const cliSnap = { size: clientesCount || 0 }
 
       const inRange = (v: any, s: Date, e: Date) => { try { const d = toDate(v); return d >= s && d <= e } catch { return false } }
 
@@ -222,8 +238,7 @@ export function Dashboard() {
       )
 
       if (isAdmin) {
-        const prodSnap = await getDocs(query(collection(db, "produtos"), where("ativo", "==", true)))
-        const baixo = prodSnap.docs.map(d => ({ id: d.id, ...d.data() } as any))
+        const baixo = prodLive.docs.filter((p: any) => p.ativo === true)
           .filter((p: any) => (p.estoque || 0) <= (p.estoque_minimo || 0) && (p.estoque_minimo || 0) > 0).slice(0, 5)
         setEstoqueBaixo(baixo)
       }
@@ -239,11 +254,9 @@ export function Dashboard() {
 
       // LUCRO POR PRODUTO — busca produtos para obter custo
       try {
-        const prodSnap2 = await getDocs(query(collection(db, 'produtos')))
         const prodMap = new Map<string, any>()
-        prodSnap2.docs.forEach(d => {
-          const data = d.data()
-          prodMap.set(d.id, data)
+        prodLive.docs.forEach((data: any) => {
+          prodMap.set(data.id, data)
           prodMap.set((data.nome || '').toLowerCase().trim(), data)
         })
         setAllInvoicesCache(allInvoices)
@@ -261,11 +274,12 @@ export function Dashboard() {
 
         // Buscar telefones dos clientes que estão faltando na fatura (para TODOS os atrasados)
         const semTelefone = atrasados.filter((i: any) => !i.cliente_telefone && i.cliente_id)
-        let clienteMap: Record<string, string> = {}
-        if (semTelefone.length > 0) {
+        const clienteMap: Record<string, string> = telefonesCache.current
+        const idsFaltando = [...new Set(semTelefone.map((i: any) => i.cliente_id as string))].filter(id => !(id in clienteMap))
+        if (idsFaltando.length > 0) {
           try {
-            const ids = [...new Set(semTelefone.map((i: any) => i.cliente_id as string))]
-            const cliSnap2 = await getDocs(query(collection(db, 'clientes'), where('__name__', 'in', ids.slice(0, 30))))
+            const cliSnap2 = await getDocs(query(collection(db, 'clientes'), where('__name__', 'in', idsFaltando.slice(0, 30))))
+            idsFaltando.slice(0, 30).forEach(id => { clienteMap[id] = '' })
             cliSnap2.docs.forEach(d => { clienteMap[d.id] = (d.data() as any).telefone || '' })
           } catch { /* ok */ }
         }
@@ -280,11 +294,13 @@ export function Dashboard() {
 
         // Salva TODOS no estado para o modal manual (botão "Ver todos em atraso")
         setAtrasadosParaLembrete(todosEnriquecidos)
-        setSelecionadosLembrete(new Set(todosEnriquecidos.map((i: any) => i.id)))
+        // não desfaz a seleção da usuária quando os dados se atualizam sozinhos
+        if (!selecaoInicial.current) { selecaoInicial.current = true; setSelecionadosLembrete(new Set(todosEnriquecidos.map((i: any) => i.id))) }
 
         // Auto-abre modal SOMENTE para os que não receberam lembrete hoje E têm telefone
         const semLembrete = todosEnriquecidos.filter((i: any) => i.lembrete_enviado !== hoje_str && i.cliente_telefone)
-        if (semLembrete.length > 0) {
+        if (semLembrete.length > 0 && !lembretesAutoAbertos.current) {
+          lembretesAutoAbertos.current = true
           setSelecionadosLembrete(new Set(semLembrete.map((i: any) => i.id)))
           setLembretesModal(true)
         }
