@@ -1,5 +1,5 @@
 /** Categorias de despesa usadas na tela Despesas e na importação do extrato. */
 export const CATEGORIAS_DESPESA = [
   'Produtos', 'Comissão', 'Folha de pagamento', 'Aluguel', 'Utilities', 'Transporte', 'Frete',
-  'Marketing', 'Alimentação', 'Serviços', 'Software', 'Impostos', 'Equipamentos', 'Outros',
+  'Marketing', 'Cursos e eventos', 'Alimentação', 'Serviços', 'Software', 'Impostos', 'Equipamentos', 'Outros',
 ]
