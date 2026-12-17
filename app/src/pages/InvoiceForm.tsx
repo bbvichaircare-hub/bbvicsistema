@@ -8,7 +8,7 @@ import {
 import { db } from '@/lib/firebase';
 import { obterLista } from '@/lib/liveCollection'
 import { KitEscolhaPicker, ehOfertaEscolha, totalNecessario, composicaoParaItem, textoComposicao } from '@/components/KitEscolhaPicker';
-import { baixarEstoqueFatura } from '@/lib/estoque';
+import { baixarEstoqueFatura, faltasDeEstoque, mensagemFaltas } from '@/lib/estoque';
 import { formatCurrency } from '@/lib/utils';
 import { toast } from 'sonner';
 import { v4 as uuidv4 } from 'uuid';
@@ -451,6 +451,13 @@ export function InvoiceForm() {
   const handleSave = async () => {
     if (!cliente) { toast.error('Selecione um cliente'); return; }
     if (items.length === 0) { toast.error('Adicione pelo menos um item'); return; }
+    if (!isEditing) {
+      // Venda sem estoque não é permitida (kits: confere os produtos de dentro)
+      try {
+        const faltas = await faltasDeEstoque(items);
+        if (faltas.length > 0) { toast.error(mensagemFaltas(faltas), { duration: 12000, style: { whiteSpace: 'pre-line' } }); return; }
+      } catch (e) { console.error(e); toast.error('Não foi possível conferir o estoque. Tente de novo.'); return; }
+    }
     setSaving(true);
     try {
       if (isEditing && id) {
@@ -502,6 +509,13 @@ export function InvoiceForm() {
     if (!cliente) { toast.error('Selecione um cliente'); return; }
     if (items.length === 0) { toast.error('Adicione pelo menos um item'); return; }
     if (!cliente.telefone) { toast.error('Cliente não tem número de telefone cadastrado'); return; }
+    if (!isEditing) {
+      // Venda sem estoque não é permitida (kits: confere os produtos de dentro)
+      try {
+        const faltas = await faltasDeEstoque(items);
+        if (faltas.length > 0) { toast.error(mensagemFaltas(faltas), { duration: 12000, style: { whiteSpace: 'pre-line' } }); return; }
+      } catch (e) { console.error(e); toast.error('Não foi possível conferir o estoque. Tente de novo.'); return; }
+    }
     setSaving(true);
     try {
       const token = originalToken || uuidv4();
@@ -1233,9 +1247,9 @@ export function InvoiceForm() {
                 Kit: baixa automática de {produtoModal.kit_itens.map((k: any) => `${k.quantidade}x ${k.produto_nome}`).join(', ')}
               </div>
             )}
-            {(produtoModal.estoque !== undefined && produtoModal.estoque <= 0) && (
+            {!produtoModal.eh_kit && (produtoModal.estoque !== undefined && produtoModal.estoque <= 0) && (
               <div className="mb-3 p-2 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
-                ⚠️ Estoque zerado{produtoModal.estoque < 0 ? ` (negativo: ${produtoModal.estoque})` : ''}! Avise o administrador. Você ainda pode adicionar este item.
+                ⛔ Sem estoque{produtoModal.estoque < 0 ? ` (negativo: ${produtoModal.estoque})` : ''}. A venda não poderá ser salva com este produto até dar entrada no estoque.
               </div>
             )}
             <div className="mb-4">

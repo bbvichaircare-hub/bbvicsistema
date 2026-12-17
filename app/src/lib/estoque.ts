@@ -100,3 +100,42 @@ export async function baixarEstoqueFatura(invoiceId: string | null, items: any[]
   }
   return r
 }
+
+/**
+ * Venda sem estoque não é permitida: devolve o que falta para vender estes itens.
+ * Kits são conferidos pelos produtos de dentro (mesma regra da baixa). Lista vazia = pode vender.
+ */
+export async function faltasDeEstoque(items: any[]): Promise<{ produto_id: string; nome: string; precisa: number; tem: number }[]> {
+  const { getDocFromServer } = await import('firebase/firestore')
+  const cache = new Map<string, any>()
+  const ler = async (id: string) => {
+    if (!cache.has(id)) {
+      const ref = doc(db, 'produtos', id)
+      const s = await getDocFromServer(ref).catch(() => getDoc(ref))
+      cache.set(id, s.exists() ? s.data() : null)
+    }
+    return cache.get(id)
+  }
+  const precisa = new Map<string, number>()
+  for (const item of items || []) {
+    if (!item?.produto_id) continue
+    const prod = await ler(item.produto_id)
+    if (!prod) continue
+    const comps = componentesDoItem(item, prod)
+    if (comps === null) precisa.set(item.produto_id, (precisa.get(item.produto_id) || 0) + (Number(item.quantidade) || 1))
+    else for (const k of comps) precisa.set(k.produto_id, (precisa.get(k.produto_id) || 0) + k.quantidade)
+  }
+  const faltas: { produto_id: string; nome: string; precisa: number; tem: number }[] = []
+  for (const [id, qtd] of precisa) {
+    const p = await ler(id)
+    if (!p) continue
+    const tem = Number(p.estoque) || 0
+    if (tem < qtd) faltas.push({ produto_id: id, nome: p.nome || 'Produto', precisa: qtd, tem })
+  }
+  return faltas
+}
+
+/** Mensagem pronta para mostrar quando falta estoque. */
+export function mensagemFaltas(f: { nome: string; precisa: number; tem: number }[]): string {
+  return 'Sem estoque suficiente — venda não permitida:\n' + f.map(x => `• ${x.nome}: precisa ${x.precisa}, tem ${x.tem}`).join('\n') + '\nDê entrada no estoque antes de vender.'
+}
