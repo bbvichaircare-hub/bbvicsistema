@@ -51,12 +51,12 @@ export function AgendaAlertChecker() {
         const diffMin = (dataEvento.getTime() - agora.getTime()) / 60000
 
         const key30 = `${a.id}_30min_${dataEvento.toISOString().split('T')[0]}`
-        if (diffMin >= -2 && diffMin <= 32 && !alertadosRef.current.has(key30)) {
+        if (diffMin >= -5 && diffMin <= 35 && !alertadosRef.current.has(key30)) {
           novosAlertas.push({ id: key30, cliente_nome: a.cliente_nome, servico: a.servico, hora: a.hora, data: dataEvento, tipo: '30min' })
         }
 
         const keyNow = `${a.id}_agora_${dataEvento.toISOString().split('T')[0]}`
-        if (diffMin >= -2 && diffMin <= 5 && !alertadosRef.current.has(keyNow)) {
+        if (diffMin >= -5 && diffMin <= 6 && !alertadosRef.current.has(keyNow)) {
           novosAlertas.push({ id: keyNow, cliente_nome: a.cliente_nome, servico: a.servico, hora: a.hora, data: dataEvento, tipo: 'agora' })
         }
       })
@@ -87,7 +87,8 @@ export function AgendaAlertChecker() {
       Notification.requestPermission()
     }
     checarAgendamentos()
-    const interval = setInterval(checarAgendamentos, 60000)
+    // a cada 5 min (antes 1 min: ~1.440 consultas por dia em cada aba aberta)
+    const interval = setInterval(() => { if (document.visibilityState === 'visible') checarAgendamentos() }, 5 * 60000)
     return () => clearInterval(interval)
   }, [user])
 
