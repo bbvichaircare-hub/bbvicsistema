@@ -11,6 +11,7 @@ import { buscarTotalEmConsignacaoPorProduto } from '@/services/consignmentServic
 import { InventarioModal } from '@/components/InventarioModal';
 import { useConfirmarSenha } from '@/components/ConfirmarSenha';
 import { KitItensEditor } from '@/components/KitItensEditor';
+import { EstoqueMinimoModal } from '@/components/EstoqueMinimoModal';
 
 interface ProdutoForm {
   nome: string
@@ -213,6 +214,7 @@ export function EstoqueAvancado() {
 
   const [zerando, setZerando] = useState(false);
   const [showInventario, setShowInventario] = useState(false);
+  const [showMinimo, setShowMinimo] = useState(false);
   const { pedirSenha, modalSenha } = useConfirmarSenha();
   const comSenha = (descricao: string, fn: () => void) => async () => { if (await pedirSenha(descricao)) fn(); };
   const handleZerarEstoque = async () => {
@@ -571,6 +573,7 @@ export function EstoqueAvancado() {
   return (
     <div className="space-y-6">
       {modalSenha}
+      {showMinimo && <EstoqueMinimoModal produtos={produtos} onClose={() => setShowMinimo(false)} onSaved={fetchProdutos} />}
       {showInventario && <InventarioModal produtos={produtos} onClose={() => setShowInventario(false)} onSaved={() => { fetchProdutos(); fetchMovimentos(); }} />}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
@@ -592,6 +595,9 @@ export function EstoqueAvancado() {
               <input ref={importRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleImport}/>
               <button onClick={comSenha('Abrir o Modo Inventário', () => setShowInventario(true))} className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#6F2738] text-white text-sm hover:opacity-90" title="Digitar a contagem de todos os produtos e salvar de uma vez">
                 <SlidersHorizontal className="w-4 h-4"/> Modo Inventário
+              </button>
+              <button onClick={comSenha('Calcular estoque mínimo automático', () => setShowMinimo(true))} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[#6F2738]/50 text-[#6F2738] text-sm hover:bg-[#6F2738]/5" title="Estoque mínimo = média de vendas por mês">
+                <TrendingUp className="w-4 h-4"/> Estoque mínimo automático
               </button>
               <button onClick={comSenha('Zerar o estoque de todos os produtos', handleZerarEstoque)} disabled={zerando} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-red-200 text-red-600 text-sm hover:bg-red-50 disabled:opacity-50" title="Zera o estoque de todos os produtos para começar um inventário (baixa backup antes)">
                 <RotateCcw className="w-4 h-4"/> {zerando ? 'Zerando...' : 'Zerar Estoque'}
