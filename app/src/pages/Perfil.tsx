@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react'
 import { useAuth } from '@/contexts/AuthContext'
+import { TrocarSenha } from '@/components/TrocarSenha'
 import { doc, updateDoc, getDoc } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
 import { toast } from 'sonner'
@@ -203,12 +204,9 @@ export function Perfil() {
             </span>
           </div>
         </div>
-        {!isAdmin && (
-          <p className="text-xs text-gray-400 mt-3">
-            Para alterar sua senha, solicite ao administrador do sistema.
-          </p>
-        )}
       </div>
+
+      <TrocarSenha />
     </div>
   )
 }

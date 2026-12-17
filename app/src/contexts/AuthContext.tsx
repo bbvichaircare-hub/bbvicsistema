@@ -210,7 +210,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       
       await setDoc(doc(db, 'users', newUser.uid), {
         ...newUser,
-        senha_configurada: data.password,
         role: data.role || 'vendedor',
         permissoes: data.permissoes || null,
         created_at: Timestamp.now()
@@ -244,8 +243,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
           await setDoc(doc(db, 'users', recoveredUser.uid), {
             ...recoveredUser,
-            senha_configurada: data.password,
-            role: data.role || 'vendedor',
+                role: data.role || 'vendedor',
             permissoes: data.permissoes || null,
             created_at: Timestamp.now()
           })
