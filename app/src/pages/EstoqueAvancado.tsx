@@ -330,14 +330,6 @@ export function EstoqueAvancado() {
     toast.success('Histórico exportado!');
   };
 
-  const getCol = (row: any, ...keys: string[]) => {
-    for (const k of keys) {
-      const found = Object.keys(row).find(rk => rk.toLowerCase().trim() === k.toLowerCase().trim())
-      if (found !== undefined && row[found] !== undefined && row[found] !== '') return row[found]
-    }
-    return undefined
-  }
-
   const handleDownloadTemplate = () => {
     const template = [
       { 'Nome': 'Exemplo Produto', 'Categoria': 'Cabelo', 'Preco Venda': 25.00, 'Preco Custo': 15.00, 'Estoque': 10, 'Estoque Minimo': 2, 'Unidade': 'un' }
@@ -357,93 +349,130 @@ export function EstoqueAvancado() {
     return isNaN(n) ? 0 : n
   }
 
+  // Importar planilha — SEGURO:
+  // - só muda as colunas que existem na planilha (ex.: só "Estoque" → só o estoque muda);
+  // - acha o produto pelo ID, depois pelo Código do fornecedor, depois pelo Nome exato;
+  // - mostra um resumo antes de gravar; nomes não encontrados NÃO viram produto novo
+  //   (só se a planilha tiver Nome + Preço de venda e você confirmar);
+  // - toda mudança de estoque fica no histórico.
   const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    toast.info('Importando planilha...')
-    const reader = new FileReader();
-    reader.onload = async (evt) => {
-      try {
-        const data = new Uint8Array(evt.target!.result as ArrayBuffer);
-        const wb = XLSX.read(data, { type: 'array' });
-        // tenta aba "Estoque" primeiro, senão usa a primeira aba
-        const sheetName = wb.SheetNames.includes('Estoque') ? 'Estoque' : wb.SheetNames[0];
-        const ws = wb.Sheets[sheetName];
-        const rows: any[] = XLSX.utils.sheet_to_json(ws, { defval: '' });
-        if (rows.length === 0) { toast.error('Planilha vazia ou formato inválido'); return; }
+    e.target.value = '';
+    try {
+      const wb = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: 'array' });
+      const sheetName = wb.SheetNames.includes('Estoque') ? 'Estoque' : wb.SheetNames[0];
+      const rows: any[] = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { defval: '' });
+      if (rows.length === 0) { toast.error('Planilha vazia ou formato inválido'); return; }
 
-        // Buscar produtos existentes para fazer upsert (update ou create)
-        const existSnap = await getDocs(query(collection(db, 'produtos'), where('admin_id', '==', user?.uid)));
-        const existingMap: Record<string, string> = {}; // nome_normalizado -> docId
-        existSnap.forEach(d => {
-          const n = (d.data().nome || '').toString().toUpperCase().trim().replace(/\s+/g, ' ');
-          existingMap[n] = d.id;
-        });
+      const norm = (v: any) => String(v ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '')
+      const headers = new Set<string>(); rows.forEach(r => Object.keys(r).forEach(k => headers.add(k)))
+      const acharCol = (...nomes: string[]) => { const alvo = nomes.map(norm); return [...headers].find(h => alvo.includes(norm(h))) }
+      const COL = {
+        id: acharCol('ID', 'id_sistema', 'produto_id'),
+        codigo: acharCol('Codigo', 'Código', 'codigo_fornecedor', 'cod'),
+        nome: acharCol('Nome', 'Produto', 'name', 'descricao'),
+        estoque: acharCol('Estoque', 'Qtd contada', 'Quantidade', 'qty', 'stock', 'Estoque novo', 'Contagem'),
+        minimo: acharCol('Estoque Minimo', 'Estoque Mínimo', 'estoque_minimo', 'minimo'),
+        venda: acharCol('Preco Venda', 'Preço Venda', 'Preco Venda ($)', 'Preço Venda ($)', 'PreCo Venda ($)', 'preco_venda', 'venda', 'price'),
+        custo: acharCol('Preco Custo', 'Preço Custo', 'Preco Custo ($)', 'Preço Custo ($)', 'PreCo Custo ($)', 'preco_custo', 'custo', 'cost'),
+        categoria: acharCol('Categoria', 'category'),
+        unidade: acharCol('Unidade', 'unit'),
+      }
+      if (!COL.id && !COL.codigo && !COL.nome) { toast.error('A planilha precisa de uma coluna ID, Código ou Nome.'); return; }
+      const mudaveis = (['estoque', 'minimo', 'venda', 'custo', 'categoria', 'unidade'] as const).filter(k => COL[k])
+      if (mudaveis.length === 0) { toast.error('Nenhuma coluna para atualizar (ex.: Estoque, Preço Venda, Categoria).'); return; }
 
-        let atualizados = 0;
-        let criados = 0;
-        let skipped = 0;
+      toast.info('Lendo produtos do sistema...')
+      const todos = (await getDocs(collection(db, 'produtos'))).docs.map(d => ({ id: d.id, ...(d.data() as any) }))
+      const porId = new Map(todos.map(p => [p.id, p]))
+      const indexar = (f: (p: any) => string) => { const m = new Map<string, any[]>(); todos.forEach(p => { const k = f(p); if (k) m.set(k, [...(m.get(k) || []), p]) }); return m }
+      const porCod = indexar(p => norm(p.codigo_fornecedor))
+      const porNome = indexar(p => norm(p.nome))
+      const vazio = (v: any) => v === undefined || v === null || String(v).trim() === ''
+      const num = (v: any) => cleanNum(v)
 
-        for (const row of rows) {
-          const nome = getCol(row, 'Nome', 'NOME', 'name', 'produto', 'product', 'descricao', 'description')
-          if (!nome) { skipped++; continue; }
-          const nomeStr = String(nome).trim();
-          const nomeNorm = nomeStr.toUpperCase().replace(/\s+/g, ' ');
+      const updates: { p: any; dados: any; estoqueNovo?: number }[] = []
+      const naoAchados: any[] = []
+      const ambiguos: string[] = []
+      let semMudanca = 0
+      for (const row of rows) {
+        const id = COL.id ? String(row[COL.id] ?? '').trim() : ''
+        const cod = COL.codigo ? norm(row[COL.codigo]) : ''
+        const nome = COL.nome ? String(row[COL.nome] ?? '').trim() : ''
+        if (!id && !cod && !nome) continue
+        let p: any = id ? porId.get(id) : undefined
+        if (!p && cod) { const c = porCod.get(cod) || []; if (c.length === 1) p = c[0]; else if (c.length > 1) { ambiguos.push(`${row[COL.codigo!]} (${c.length} produtos com esse código)`); continue } }
+        if (!p && nome) { const c = porNome.get(norm(nome)) || []; if (c.length === 1) p = c[0]; else if (c.length > 1) { ambiguos.push(`${nome} (${c.length} produtos com esse nome)`); continue } }
+        if (!p) { naoAchados.push(row); continue }
+        const dados: any = {}
+        let estoqueNovo: number | undefined
+        if (COL.estoque && !vazio(row[COL.estoque])) { estoqueNovo = Math.round(num(row[COL.estoque])); if (estoqueNovo !== (Number(p.estoque) || 0)) dados.estoque = estoqueNovo; else estoqueNovo = undefined }
+        if (COL.minimo && !vazio(row[COL.minimo])) dados.estoque_minimo = Math.round(num(row[COL.minimo]))
+        if (COL.venda && !vazio(row[COL.venda])) { dados.preco_venda = num(row[COL.venda]); dados.preco = dados.preco_venda }
+        if (COL.custo && !vazio(row[COL.custo])) dados.preco_custo = num(row[COL.custo])
+        if (COL.categoria && !vazio(row[COL.categoria])) dados.categoria = String(row[COL.categoria]).trim()
+        if (COL.unidade && !vazio(row[COL.unidade])) dados.unidade = String(row[COL.unidade]).trim()
+        if (Object.keys(dados).length === 0) { semMudanca++; continue }
+        updates.push({ p, dados, estoqueNovo })
+      }
 
-          // Suporta tanto "PreCo Venda ($)" quanto "Preço Venda ($)" e variações
-          const custo = cleanNum(getCol(row,
-            'PreCo Custo ($)', 'Preco Custo ($)', 'Preço Custo ($)', 'Preco Custo', 'Preço Custo',
-            'preco_custo', 'custo', 'cost', 'PRECO CUSTO', 'PRECO CUSTO ($)'))
-          const venda = cleanNum(getCol(row,
-            'PreCo Venda ($)', 'Preco Venda ($)', 'Preço Venda ($)', 'Preco Venda', 'Preço Venda',
-            'preco_venda', 'preco', 'venda', 'price', 'PRECO VENDA', 'PRECO VENDA ($)'))
-          const estoque = Math.round(cleanNum(getCol(row, 'Estoque', 'estoque', 'qty', 'quantidade', 'stock', 'ESTOQUE')))
-          const estoqueMin = Math.round(cleanNum(getCol(row,
-            'Estoque MInimo', 'Estoque Minimo', 'Estoque Mínimo', 'estoque_minimo', 'minimo', 'min', 'ESTOQUE MINIMO')))
-          const categoria = String(getCol(row, 'Categoria', 'categoria', 'category', 'CATEGORIA') || '').trim()
-          const unidade = String(getCol(row, 'Unidade', 'unidade', 'unit', 'UNIDADE') || 'un').trim()
-          const margem = venda > 0 ? Math.round(((venda - custo) / custo) * 10000) / 100 : 0
+      const nomesCol: Record<string, string> = { estoque: 'Estoque', minimo: 'Estoque mínimo', venda: 'Preço de venda', custo: 'Custo', categoria: 'Categoria', unidade: 'Unidade' }
+      const resumo = [
+        `Colunas que serão alteradas: ${mudaveis.map(k => nomesCol[k]).join(', ')}`,
+        `(o resto do cadastro não muda; células vazias não mudam nada)`,
+        ``,
+        `• ${updates.length} produto(s) serão atualizados`,
+        `• ${semMudanca} sem mudança (mesmo valor ou célula vazia)`,
+        naoAchados.length ? `• ${naoAchados.length} não encontrados (NÃO serão criados): ${naoAchados.slice(0, 8).map(r => r[COL.nome!] || r[COL.codigo!] || r[COL.id!]).join('; ')}${naoAchados.length > 8 ? '…' : ''}` : '',
+        ambiguos.length ? `• ${ambiguos.length} ambíguos (ignorados): ${ambiguos.slice(0, 5).join('; ')}${ambiguos.length > 5 ? '…' : ''}` : '',
+        ``, `Confirmar?`,
+      ].filter(l => l !== '').join('\n')
+      if (updates.length === 0 && naoAchados.length === 0) { toast.info('Nada para mudar: os valores já estão iguais.'); return }
+      if (updates.length > 0 && !window.confirm(resumo)) return
 
-          const dadosProduto: any = {
-            nome: nomeStr,
-            categoria,
-            preco: venda,
-            preco_venda: venda,
-            preco_custo: custo,
-            margem_lucro: margem,
-            estoque: isNaN(estoque) ? 0 : estoque,
-            estoque_minimo: isNaN(estoqueMin) ? 0 : estoqueMin,
-            unidade,
-            ativo: true,
-            updated_at: Timestamp.now(),
-          };
-
-          if (existingMap[nomeNorm]) {
-            // Produto já existe: ATUALIZAR
-            await updateDoc(doc(db, 'produtos', existingMap[nomeNorm]), dadosProduto);
-            atualizados++;
-          } else {
-            // Produto novo: CRIAR
-            dadosProduto.admin_id = user?.uid;
-            dadosProduto.created_at = Timestamp.now();
-            await addDoc(collection(db, 'produtos'), dadosProduto);
-            criados++;
+      // Grava em lotes (máx. 400 por lote)
+      let feitos = 0
+      for (let i = 0; i < updates.length; i += 180) {
+        const batch = writeBatch(db)
+        for (const u of updates.slice(i, i + 180)) {
+          batch.update(doc(db, 'produtos', u.p.id), { ...u.dados, updated_at: Timestamp.now() })
+          if (u.estoqueNovo !== undefined) {
+            const antes = Number(u.p.estoque) || 0
+            batch.set(doc(collection(db, 'movimentos_estoque')), {
+              produto_id: u.p.id, produto_nome: u.p.nome || '', tipo: 'ajuste',
+              quantidade: Math.abs(u.estoqueNovo - antes), estoque_antes: antes, estoque_depois: u.estoqueNovo,
+              observacao: `Importação de planilha (${file.name})`, created_at: Timestamp.now(),
+            })
           }
         }
-
-        if (criados === 0 && atualizados === 0) {
-          toast.error(`Nenhum produto importado. Verifique se a planilha tem a coluna "Nome". Linhas ignoradas: ${skipped}`)
-        } else {
-          toast.success(`Importação concluída! ${atualizados} atualizado(s), ${criados} novo(s)${skipped > 0 ? `, ${skipped} ignorado(s)` : ''}`)
-          fetchProdutos();
-        }
-      } catch(err) {
-        console.error('Erro importação:', err)
-        toast.error('Erro ao ler planilha. Verifique se o arquivo é .xlsx válido.')
+        await batch.commit()
+        feitos += Math.min(180, updates.length - i)
       }
-    };
-    reader.readAsArrayBuffer(file);
-    e.target.value = '';
+
+      // Produtos novos: só se a planilha tiver Nome + Preço de venda e você confirmar
+      let criados = 0
+      const criaveis = naoAchados.filter(r => COL.nome && COL.venda && !vazio(r[COL.nome]) && !vazio(r[COL.venda]))
+      if (criaveis.length > 0 && window.confirm(`${criaveis.length} produto(s) da planilha não existem no sistema:\n${criaveis.slice(0, 10).map(r => '• ' + r[COL.nome!]).join('\n')}${criaveis.length > 10 ? '\n…' : ''}\n\nCriar como produtos novos?`)) {
+        for (const r of criaveis) {
+          const venda = num(r[COL.venda!]), custo = COL.custo ? num(r[COL.custo]) : 0
+          await addDoc(collection(db, 'produtos'), {
+            nome: String(r[COL.nome!]).trim(), categoria: COL.categoria ? String(r[COL.categoria] || '').trim() : '',
+            preco: venda, preco_venda: venda, preco_custo: custo,
+            estoque: COL.estoque ? Math.round(num(r[COL.estoque])) : 0,
+            estoque_minimo: COL.minimo ? Math.round(num(r[COL.minimo])) : 0,
+            unidade: COL.unidade ? String(r[COL.unidade] || 'un').trim() : 'un',
+            ativo: true, admin_id: user?.uid, created_at: Timestamp.now(), updated_at: Timestamp.now(),
+          })
+          criados++
+        }
+      }
+      toast.success(`Importação concluída: ${feitos} atualizado(s)${criados ? `, ${criados} criado(s)` : ''}${naoAchados.length - criados > 0 ? `, ${naoAchados.length - criados} não encontrado(s)` : ''}.`, { duration: 8000 })
+      fetchProdutos()
+    } catch (err) {
+      console.error('Erro importação:', err)
+      toast.error('Erro ao importar. Nada foi alterado se a mensagem apareceu antes da confirmação.')
+    }
   };
 
   const filtered = produtos
