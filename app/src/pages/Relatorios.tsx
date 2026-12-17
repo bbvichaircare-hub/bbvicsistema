@@ -5,7 +5,7 @@ import { db } from '@/lib/firebase'
 import { toast } from 'sonner'
 import { useNavigate } from 'react-router-dom'
 import { RelatorioVendasComissao } from '@/components/RelatorioVendasComissao'
-import { parseDataFlex } from '@/lib/faturas'
+import { parseDataFlex, valoresItem } from '@/lib/faturas'
 import * as XLSX from 'xlsx'
 import {
   TrendingUp, TrendingDown, DollarSign, Users, Package,
@@ -230,8 +230,9 @@ export function Relatorios() {
       const key = item.produto_id || item.produto_nome || item.descricao || 'N/A'
       const nome = item.produto_nome || item.descricao || key
       if (!prodMap[key]) prodMap[key] = { nome, quantidade: 0, receita: 0 }
-      prodMap[key].quantidade += item.quantidade || 1
-      prodMap[key].receita += (item.preco_unitario || item.preco || item.preco_venda || 0) * (item.quantidade || 1)
+      const v = valoresItem(item)
+      prodMap[key].quantidade += v.qtd
+      prodMap[key].receita += v.total
     })
   })
   const rankingProdutos = Object.values(prodMap).sort((a, b) => b.quantidade - a.quantidade).slice(0, 10)
@@ -611,9 +612,9 @@ export function Relatorios() {
               i.numero||'', i.cliente_nome||'', i.vendedor_nome||'Admin',
               fmtDateD(i.data_emissao), i.status||'',
               it.produto_nome || it.descricao || it.nome || '',
-              it.quantidade || it.qty || 1,
-              it.preco || it.price || it.valor_unitario || 0,
-              (it.quantidade || it.qty || 1) * (it.preco || it.price || it.valor_unitario || 0),
+              valoresItem(it).qtd,
+              Math.round(valoresItem(it).unit * 100) / 100,
+              Math.round(valoresItem(it).total * 100) / 100,
             ])
           })
         }
@@ -2096,9 +2097,8 @@ export function Relatorios() {
               itArr.forEach((i:any) => {
                 const nome = (i.produto_nome || i.descricao || i.nome || '').trim()
                 if (!nome) return
-                const valorUnit = i.preco_unitario || i.preco || i.preco_venda || i.valor_unitario || 0
-                const qtd = i.quantidade || 1
-                todosItens.push({ nome, quantidade: qtd, valorUnit, total: valorUnit*qtd, fatura: f.numero_fatura||f.id?.slice(0,8), faturaId: f.id, cliente: f.cliente_nome||'—', data: f.data_criacao?.toDate ? f.data_criacao.toDate().toLocaleDateString('pt-BR') : f.data_emissao?.toDate ? f.data_emissao.toDate().toLocaleDateString('pt-BR') : '—', status: f.status||'—' })
+                const { qtd, unit: valorUnit, total: totalItem } = valoresItem(i)
+                todosItens.push({ nome, quantidade: qtd, valorUnit, total: totalItem, vendedor: f.vendedor_nome || 'Admin', fatura: f.numero_fatura||f.id?.slice(0,8), faturaId: f.id, cliente: f.cliente_nome||'—', data: f.data_criacao?.toDate ? f.data_criacao.toDate().toLocaleDateString('pt-BR') : f.data_emissao?.toDate ? f.data_emissao.toDate().toLocaleDateString('pt-BR') : '—', status: f.status||'—' })
               })
             })
             const produtosMap: Record<string,{qtd:number,receita:number,clientes:Set<string>,itens:any[]}> = {}
@@ -2146,10 +2146,10 @@ export function Relatorios() {
                       {produtoFiltro.length > 1 ? <><span className="text-blue-600">{produtoFiltro}</span></> : 'Todos os Produtos Vendidos no Período'}
                     </h3>
                     <button onClick={()=>{
-                      const rows = [['Produto','Cliente','Fatura','Data','Qtd','Preço Unit','Total','Status']]
-                      filtrado.forEach(([nome,v])=>{ v.itens.forEach((it:any)=>{ rows.push([nome,it.cliente,it.fatura,it.data,it.quantidade,it.valorUnit,it.total,it.status]) }) })
+                      const rows = [['Produto','Cliente','Atendido por','Fatura','Data','Qtd','Preço Unit','Total','Status']]
+                      filtrado.forEach(([nome,v])=>{ v.itens.forEach((it:any)=>{ rows.push([nome,it.cliente,it.vendedor,it.fatura,it.data,it.quantidade,Math.round(it.valorUnit*100)/100,Math.round(it.total*100)/100,it.status]) }) })
                       const ws = XLSX.utils.aoa_to_sheet(rows)
-                      ws['!cols'] = [30,25,15,12,8,12,12,12].map(w=>({wch:w}))
+                      ws['!cols'] = [30,25,20,15,12,8,12,12,12].map(w=>({wch:w}))
                       const wb = XLSX.utils.book_new()
                       XLSX.utils.book_append_sheet(wb, ws, 'Por Produto')
                       XLSX.writeFile(wb, `produtos_${dataInicio}_${dataFim}.xlsx`)
@@ -2181,6 +2181,7 @@ export function Relatorios() {
                         <table className="w-full text-sm">
                           <thead><tr className="text-xs text-gray-400 uppercase">
                             <th className="px-6 py-2 text-left">Cliente</th>
+                            <th className="px-6 py-2 text-left">Atendido por</th>
                             <th className="px-6 py-2 text-left">Fatura</th>
                             <th className="px-6 py-2 text-left">Data</th>
                             <th className="px-6 py-2 text-center">Qtd</th>
@@ -2192,6 +2193,7 @@ export function Relatorios() {
                             {v.itens.map((it:any, idx:number) => (
                               <tr key={idx} className="hover:bg-white">
                                 <td className="px-6 py-2 font-medium text-gray-800">{it.cliente}</td>
+                                <td className="px-6 py-2 text-gray-600">{it.vendedor}</td>
                                 <td className="px-6 py-2 font-mono text-xs text-gray-400">{it.fatura}</td>
                                 <td className="px-6 py-2 text-gray-500">{it.data}</td>
                                 <td className="px-6 py-2 text-center font-semibold text-purple-600">{it.quantidade}</td>

@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
 import * as XLSX from 'xlsx'
 import { toast } from 'sonner'
-import { Download, ChevronDown, Users, AlertCircle } from 'lucide-react'
-import { parseDataFlex } from '@/lib/faturas'
+import { Download, ChevronDown, Users, AlertCircle, Receipt, Search } from 'lucide-react'
+import { parseDataFlex, valoresItem } from '@/lib/faturas'
 
 /**
- * Relatório de vendas por vendedor e por produto (para comissão e lucro).
+ * Relatório de vendas: lista venda a venda (cliente, quem atendeu, itens, valor),
+ * e totais por vendedor e por produto (para comissão e lucro).
  *
  * Regras:
  * - Venda = fatura emitida no período (data_emissao), exceto canceladas e rascunhos.
@@ -21,6 +22,14 @@ const fmt = (v: number) => `$${(v || 0).toLocaleString('en-US', { minimumFractio
 const num = (v: any) => { const n = typeof v === 'string' ? parseFloat(v) : v; return typeof n === 'number' && isFinite(n) ? n : 0 }
 const ymdLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 const r2 = (v: number) => Math.round(v * 100) / 100
+const STATUS: Record<string, [string, string]> = {
+  pago: ['Pago', 'bg-green-100 text-green-700'], enviado: ['Enviado', 'bg-blue-100 text-blue-700'],
+  parcial: ['Parcial', 'bg-yellow-100 text-yellow-700'], pago_parcial: ['Parcial', 'bg-yellow-100 text-yellow-700'],
+  atrasado: ['Atrasado', 'bg-red-100 text-red-700'], vencido: ['Atrasado', 'bg-red-100 text-red-700'],
+  aguardando_confirmacao: ['Aguardando', 'bg-purple-100 text-purple-700'],
+}
+const statusTxt = (s: string) => STATUS[s]?.[0] || s
+const norm = (s: string) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 interface Props {
   faturas: any[]
@@ -61,6 +70,9 @@ const somar = (a: Agregado, l: LinhaItem) => {
 
 export function RelatorioVendasComissao({ faturas, produtos, vendedores, dataInicio, dataFim, filtroVendedor }: Props) {
   const [aberto, setAberto] = useState<string | null>(null)
+  const [vendaAberta, setVendaAberta] = useState<string | null>(null)
+  const [buscaVenda, setBuscaVenda] = useState('')
+  const [limiteVendas, setLimiteVendas] = useState(50)
 
   const dados = useMemo(() => {
     const prodById: Record<string, any> = {}
@@ -85,7 +97,7 @@ export function RelatorioVendasComissao({ faturas, produtos, vendedores, dataIni
       if (filtroVendedor !== 'todos' && f.vendedor_id !== filtroVendedor) return
 
       const itens: any[] = f.items || f.itens || []
-      const brutoItens = itens.reduce((s, i) => s + num(i.preco_unitario ?? i.preco ?? i.preco_venda ?? i.valor_unitario) * (num(i.quantidade) || 1), 0)
+      const brutoItens = itens.reduce((s, i) => s + valoresItem(i).total, 0)
       const desconto = num(f.desconto)
       const fatorDesc = brutoItens > 0 && desconto > 0 ? Math.max(0, (brutoItens - desconto) / brutoItens) : 1
 
@@ -103,8 +115,7 @@ export function RelatorioVendasComissao({ faturas, produtos, vendedores, dataIni
       itens.forEach(i => {
         const nome = String(i.produto_nome || i.descricao || i.nome || '').trim()
         if (!nome) return
-        const qtd = num(i.quantidade) || 1
-        const precoUnit = num(i.preco_unitario ?? i.preco ?? i.preco_venda ?? i.valor_unitario)
+        const { qtd, unit: precoUnit } = valoresItem(i)
         const venda = precoUnit * qtd * fatorDesc
         const prod = (i.produto_id && prodById[i.produto_id]) || prodByNome[nome.toLowerCase()]
         const custoUnit = num(prod?.preco_custo)
@@ -152,7 +163,26 @@ export function RelatorioVendasComissao({ faturas, produtos, vendedores, dataIni
     const totalFaturas = faturasPeriodo.reduce((s, f) => s + num(f.total), 0)
     const totalRecebido = faturasPeriodo.reduce((s, f) => s + f._recebido, 0)
 
+    // Uma linha por venda (fatura), com os itens
+    const itensPorFatura: Record<string, LinhaItem[]> = {}
+    linhas.forEach(l => { (itensPorFatura[l.faturaId] ||= []).push(l) })
+    const vendas = faturasPeriodo
+      .map(f => ({
+        id: f.id as string,
+        d: f._data as Date,
+        data: (f._data as Date).toLocaleDateString('pt-BR'),
+        fatura: f.numero_fatura || f.numero || String(f.id || '').slice(0, 8),
+        cliente: f.cliente_nome || '—',
+        vendedor: f._vendNome as string,
+        status: f.status || '—',
+        total: num(f.total),
+        recebido: num(f._recebido),
+        itens: itensPorFatura[f.id] || [],
+      }))
+      .sort((a, b) => b.d.getTime() - a.d.getTime())
+
     return {
+      vendas,
       linhas,
       vendedoresList: Object.entries(porVend).sort((a, b) => b[1].agg.venda - a[1].agg.venda),
       produtosList: Object.values(porProd).sort((a, b) => b.agg.venda - a.agg.venda),
@@ -164,6 +194,16 @@ export function RelatorioVendasComissao({ faturas, produtos, vendedores, dataIni
   const exportar = () => {
     const wb = XLSX.utils.book_new()
     const periodo = `${dataInicio} a ${dataFim}`
+
+    const vs: any[][] = [['Data', 'Fatura', 'Cliente', 'Atendido por', 'Status', 'Itens', 'Qtd itens', 'Valor da venda', 'Recebido', 'Falta receber']]
+    dados.vendas.forEach(v => vs.push([v.data, v.fatura, v.cliente, v.vendedor, statusTxt(v.status),
+      v.itens.map(i => `${i.qtd}x ${i.produto}`).join('; '), v.itens.reduce((s, i) => s + i.qtd, 0),
+      r2(v.total), r2(v.recebido), r2(Math.max(0, v.total - v.recebido))]))
+    vs.push([], ['TOTAL', dados.vendas.length + ' venda(s)', '', '', '', '', dados.vendas.reduce((s, v) => s + v.itens.reduce((a, i) => a + i.qtd, 0), 0),
+      r2(dados.totalFaturas), r2(dados.totalRecebido), r2(Math.max(0, dados.totalFaturas - dados.totalRecebido))])
+    const ws0 = XLSX.utils.aoa_to_sheet(vs)
+    ws0['!cols'] = [11, 14, 26, 20, 12, 70, 9, 13, 12, 12].map(w => ({ wch: w }))
+    XLSX.utils.book_append_sheet(wb, ws0, 'Vendas')
 
     const resumo = [
       [`Relatório de Vendas e Comissão — ${periodo}`], [],
@@ -199,6 +239,12 @@ export function RelatorioVendasComissao({ faturas, produtos, vendedores, dataIni
     toast.success('Relatório exportado!')
   }
 
+  const vendasFiltradas = useMemo(() => {
+    const b = norm(buscaVenda.trim())
+    if (!b) return dados.vendas
+    return dados.vendas.filter(v => norm([v.fatura, v.cliente, v.vendedor, statusTxt(v.status), ...v.itens.map(i => i.produto)].join(' ')).includes(b))
+  }, [dados.vendas, buscaVenda])
+
   const card = 'bg-white rounded-2xl border border-gray-200 shadow-sm p-4'
   const { total } = dados
 
@@ -219,6 +265,95 @@ export function RelatorioVendasComissao({ faturas, produtos, vendedores, dataIni
           <span>{dados.itensSemCusto} item(ns) vendidos sem preço de custo cadastrado no Estoque — o lucro desses itens aparece maior do que o real. Marcados com ⚠.</span>
         </div>
       )}
+
+      {/* Lista de vendas: uma linha por fatura, com itens e quem atendeu */}
+      <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+        <div className="px-5 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2"><Receipt className="w-4 h-4 text-[#6F2738]" /><p className="font-semibold text-gray-900">Vendas do período</p><span className="text-xs text-gray-400">({vendasFiltradas.length})</span></div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="relative">
+              <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input value={buscaVenda} onChange={e => { setBuscaVenda(e.target.value); setLimiteVendas(50) }} placeholder="Cliente, produto, fatura, vendedor..." className="pl-9 pr-3 py-2 rounded-xl border border-gray-200 text-sm w-64 focus:outline-none focus:border-[#6F2738]" />
+            </div>
+            <button onClick={exportar} disabled={dados.vendas.length === 0} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-green-600 text-white text-sm font-medium hover:bg-green-700 disabled:opacity-50">
+              <Download className="w-4 h-4" /> Exportar Excel
+            </button>
+          </div>
+        </div>
+        {vendasFiltradas.length === 0 ? (
+          <p className="px-6 py-10 text-center text-gray-400">Nenhuma venda encontrada.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead><tr className="text-xs text-gray-400 uppercase border-b border-gray-100">
+                <th className="px-4 py-3 text-left">Data</th>
+                <th className="px-4 py-3 text-left">Fatura</th>
+                <th className="px-4 py-3 text-left">Cliente</th>
+                <th className="px-4 py-3 text-left">Atendido por</th>
+                <th className="px-4 py-3 text-left">Itens</th>
+                <th className="px-4 py-3 text-right">Valor</th>
+                <th className="px-4 py-3 text-center">Status</th>
+                <th className="px-2 py-3"></th>
+              </tr></thead>
+              <tbody>
+                {vendasFiltradas.slice(0, limiteVendas).map(v => {
+                  const open = vendaAberta === v.id
+                  const qtdItens = v.itens.reduce((s, i) => s + i.qtd, 0)
+                  const resumoItens = v.itens.map(i => `${i.qtd}x ${i.produto}`).join(', ')
+                  return [
+                    <tr key={v.id} onClick={() => setVendaAberta(open ? null : v.id)} className="border-b border-gray-50 hover:bg-gray-50 cursor-pointer align-top">
+                      <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{v.data}</td>
+                      <td className="px-4 py-3 font-medium text-gray-900 whitespace-nowrap">{v.fatura}</td>
+                      <td className="px-4 py-3 text-gray-800">{v.cliente}</td>
+                      <td className="px-4 py-3 text-gray-700">{v.vendedor}</td>
+                      <td className="px-4 py-3 text-gray-600 max-w-[340px]"><span className="font-semibold text-purple-600">{qtdItens} un.</span> <span className="text-xs">{resumoItens.length > 90 ? resumoItens.slice(0, 90) + '…' : resumoItens}</span></td>
+                      <td className="px-4 py-3 text-right font-semibold text-gray-900 whitespace-nowrap">{fmt(v.total)}</td>
+                      <td className="px-4 py-3 text-center"><span className={`px-2 py-0.5 rounded-full text-xs font-medium ${STATUS[v.status]?.[1] || 'bg-gray-100 text-gray-600'}`}>{statusTxt(v.status)}</span></td>
+                      <td className="px-2 py-3"><ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`} /></td>
+                    </tr>,
+                    open && (
+                      <tr key={v.id + '-det'}><td colSpan={8} className="bg-gray-50 px-4 py-3">
+                        <table className="w-full text-xs">
+                          <thead><tr className="text-gray-400 uppercase">
+                            <th className="px-3 py-2 text-left">Produto</th>
+                            <th className="px-3 py-2 text-center">Qtd</th>
+                            <th className="px-3 py-2 text-right">Preço unit.</th>
+                            <th className="px-3 py-2 text-right">Subtotal</th>
+                          </tr></thead>
+                          <tbody className="divide-y divide-gray-100">
+                            {v.itens.map((i, k) => (
+                              <tr key={k}>
+                                <td className="px-3 py-2 text-gray-800">{i.produto}</td>
+                                <td className="px-3 py-2 text-center font-semibold text-purple-600">{i.qtd}</td>
+                                <td className="px-3 py-2 text-right">{fmt(i.precoUnit)}</td>
+                                <td className="px-3 py-2 text-right font-semibold">{fmt(i.venda)}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                        <div className="flex flex-wrap justify-end gap-x-6 gap-y-1 mt-2 text-xs text-gray-600">
+                          <span>Total da fatura: <b>{fmt(v.total)}</b></span>
+                          <span>Recebido: <b className="text-emerald-600">{fmt(v.recebido)}</b></span>
+                          {v.total - v.recebido > 0.005 && <span>Falta: <b className="text-red-600">{fmt(v.total - v.recebido)}</b></span>}
+                        </div>
+                      </td></tr>
+                    ),
+                  ]
+                })}
+                <tr className="bg-blue-50 font-bold border-t-2 border-blue-200">
+                  <td className="px-4 py-3" colSpan={4}>TOTAL ({vendasFiltradas.length} venda{vendasFiltradas.length !== 1 ? 's' : ''})</td>
+                  <td className="px-4 py-3 text-purple-600">{vendasFiltradas.reduce((s, v) => s + v.itens.reduce((a, i) => a + i.qtd, 0), 0)} un.</td>
+                  <td className="px-4 py-3 text-right">{fmt(vendasFiltradas.reduce((s, v) => s + v.total, 0))}</td>
+                  <td colSpan={2}></td>
+                </tr>
+              </tbody>
+            </table>
+            {vendasFiltradas.length > limiteVendas && (
+              <div className="p-3 text-center"><button onClick={() => setLimiteVendas(n => n + 100)} className="px-4 py-2 rounded-xl border border-gray-200 text-sm text-gray-600 hover:bg-gray-50">Mostrar mais ({vendasFiltradas.length - limiteVendas} restantes)</button></div>
+            )}
+          </div>
+        )}
+      </div>
 
       <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
         <div className="px-5 py-4 border-b border-gray-100 flex flex-wrap items-center justify-between gap-3">
