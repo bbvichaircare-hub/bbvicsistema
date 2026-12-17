@@ -122,6 +122,33 @@ export function CustosListaModal({ produtos, onClose, onSaved }: Props) {
     XLSX.writeFile(wb, `venda_diferente_salon_${new Date().toISOString().slice(0, 10)}.xlsx`)
   }
 
+  const exportarDivergencias = () => {
+    const wb = XLSX.utils.book_new()
+    const fr = parseFloat(frete.replace(',', '.')) || 0
+    const aba = (nome: string, rows: any[]) => {
+      const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Resultado': 'Nenhum item' }])
+      ws['!cols'] = Object.keys(rows[0] || { a: 1 }).map((_k, i) => ({ wch: i < 2 ? 50 : 14 }))
+      XLSX.utils.book_append_sheet(wb, ws, nome)
+    }
+    const base = (l: typeof linhas[number]) => ({ 'Produto (sistema)': l.p.nome, 'Item da lista': l.item?.nome || '', 'Código': l.item?.codigo || '' })
+    aba('Custo diferente', linhas.filter(l => l.mudaCusto).map(l => ({
+      ...base(l), 'Custo atual': l.custoAtual, 'Preço lista': l.item!.custo, [`Custo novo (+${fr}%)`]: l.custoNovo,
+      'Diferença': r2((l.custoNovo || 0) - l.custoAtual), 'Ligação': l.score >= ALTA ? 'ok' : 'conferir',
+    })))
+    aba('Venda diferente do Salon', linhas.filter(l => l.vendaDif).map(l => ({
+      ...base(l), 'Sua venda': l.venda, 'Salon Price': l.item!.salon, 'Diferença': r2(l.venda - (l.item!.salon || 0)),
+      'Ligação': l.score >= ALTA ? 'ok' : 'conferir',
+    })))
+    aba('Conferir ligação', linhas.filter(l => l.item && l.score < ALTA).map(l => ({
+      ...base(l), 'Confiança %': Math.round(l.score * 100), 'Custo atual': l.custoAtual, 'Custo novo': l.custoNovo,
+    })))
+    aba('Sem correspondência', linhas.filter(l => !l.item).map(l => ({
+      'Produto (sistema)': l.p.nome, 'Categoria': l.p.categoria || '', 'Custo atual': l.custoAtual, 'Venda': l.venda,
+    })))
+    XLSX.writeFile(wb, `divergencias_custos_${new Date().toISOString().slice(0, 10)}.xlsx`)
+    toast.success('Excel de divergências baixado.')
+  }
+
   const salvar = async () => {
     if (!aAplicar.length) { toast.info('Nenhum custo marcado para atualizar.'); return }
     if (!window.confirm(`Atualizar o CUSTO de ${aAplicar.length} produto(s)?\n(preço da lista + ${frete}% de frete)\n\nO preço de venda não muda. Um backup será baixado antes.`)) return
@@ -194,6 +221,7 @@ export function CustosListaModal({ produtos, onClose, onSaved }: Props) {
             {filtro === 'venda' && contagem.venda > 0 && (
               <button onClick={exportarVendaDiferente} className="flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold border border-green-600 text-green-700"><Download className="w-3 h-3" /> Exportar lista</button>
             )}
+            <button onClick={exportarDivergencias} className="flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold bg-green-600 text-white hover:bg-green-700"><Download className="w-3 h-3" /> Exportar divergências (Excel)</button>
             <div className="relative ml-auto">
               <Search className="w-3.5 h-3.5 text-gray-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
               <input value={busca} onChange={e => setBusca(e.target.value)} placeholder="Buscar..." className="pl-8 pr-2 py-1.5 rounded-lg border border-gray-200 text-sm w-48" />
