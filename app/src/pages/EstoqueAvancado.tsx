@@ -9,6 +9,7 @@ import { Package, Search, AlertTriangle, Plus, Minus, RotateCcw, TrendingUp, Dol
 import * as XLSX from 'xlsx';
 import type { Produto } from '@/types';
 import { buscarTotalEmConsignacaoPorProduto } from '@/services/consignmentService';
+import { InventarioModal } from '@/components/InventarioModal';
 
 interface ProdutoForm {
   nome: string
@@ -207,6 +208,60 @@ export function EstoqueAvancado() {
       fetchMovimentos();
     } catch(e) { console.error(e); toast.error('Erro ao salvar produto'); }
     finally { setSaving(false); }
+  };
+
+  const [zerando, setZerando] = useState(false);
+  const [showInventario, setShowInventario] = useState(false);
+  const handleZerarEstoque = async () => {
+    const comEstoque = produtos.filter(p => (Number(p.estoque) || 0) !== 0);
+    if (comEstoque.length === 0) { toast.info('Todos os produtos já estão com estoque 0.'); return; }
+    const resp = window.prompt(
+      `ZERAR O ESTOQUE de ${comEstoque.length} produto(s) para começar o inventário?\n\n` +
+      `Antes de zerar, uma planilha com o estoque atual será baixada como backup.\n` +
+      `Preços, custos e cadastro dos produtos NÃO são alterados.\n\n` +
+      `Para confirmar, digite ZERAR:`
+    );
+    if ((resp || '').trim().toUpperCase() !== 'ZERAR') { toast.info('Cancelado. Nada foi alterado.'); return; }
+    setZerando(true);
+    try {
+      // Backup do estoque atual
+      const hoje = new Date();
+      const ymd = `${hoje.getFullYear()}-${String(hoje.getMonth()+1).padStart(2,'0')}-${String(hoje.getDate()).padStart(2,'0')}`;
+      const rows = produtos.map(p => ({
+        'Nome': p.nome, 'Categoria': p.categoria || '',
+        'Preco Venda': (p as any).preco || 0, 'Preco Custo': (p as any).preco_custo || 0,
+        'Estoque': Number(p.estoque) || 0, 'Estoque Minimo': p.estoque_minimo || 0, 'Unidade': (p as any).unidade || 'un',
+      }));
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Estoque');
+      XLSX.writeFile(wb, `backup_estoque_antes_inventario_${ymd}.xlsx`);
+
+      // Zera em lotes (cada produto = 1 atualização + 1 registro no histórico)
+      let feitos = 0;
+      for (let i = 0; i < comEstoque.length; i += 200) {
+        const batch = writeBatch(db);
+        comEstoque.slice(i, i + 200).forEach(p => {
+          const antes = Number(p.estoque) || 0;
+          batch.update(doc(db, 'produtos', p.id!), { estoque: 0, updated_at: Timestamp.now() });
+          batch.set(doc(collection(db, 'movimentos_estoque')), {
+            produto_id: p.id, produto_nome: p.nome, tipo: 'ajuste', quantidade: 0,
+            estoque_antes: antes, estoque_depois: 0,
+            observacao: `Inventário: estoque zerado (era ${antes})`,
+            created_at: Timestamp.now(),
+          });
+        });
+        await batch.commit();
+        feitos = Math.min(comEstoque.length, i + 200);
+      }
+      toast.success(`Estoque zerado em ${feitos} produto(s). Agora lance a contagem.`);
+    } catch (e) {
+      console.error(e);
+      toast.error('Erro ao zerar o estoque. Parte pode ter sido zerada; atualize a página e confira.');
+    } finally {
+      setZerando(false);
+      fetchProdutos();
+      fetchMovimentos();
+    }
   };
 
   const handleExport = () => {
@@ -512,6 +567,7 @@ export function EstoqueAvancado() {
 
   return (
     <div className="space-y-6">
+      {showInventario && <InventarioModal produtos={produtos} onClose={() => setShowInventario(false)} onSaved={() => { fetchProdutos(); fetchMovimentos(); }} />}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Controle de Estoque</h1>
@@ -530,6 +586,12 @@ export function EstoqueAvancado() {
                 <Upload className="w-4 h-4"/> Importar Excel
               </button>
               <input ref={importRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleImport}/>
+              <button onClick={() => setShowInventario(true)} className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#6F2738] text-white text-sm hover:opacity-90" title="Digitar a contagem de todos os produtos e salvar de uma vez">
+                <SlidersHorizontal className="w-4 h-4"/> Modo Inventário
+              </button>
+              <button onClick={handleZerarEstoque} disabled={zerando} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-red-200 text-red-600 text-sm hover:bg-red-50 disabled:opacity-50" title="Zera o estoque de todos os produtos para começar um inventário (baixa backup antes)">
+                <RotateCcw className="w-4 h-4"/> {zerando ? 'Zerando...' : 'Zerar Estoque'}
+              </button>
               <button onClick={handleRemoverDuplicatas} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-blue-200 text-blue-600 text-sm hover:bg-blue-50" title="Remove produtos com nome duplicado, mantendo o com maior preço">
                 <Trash2 className="w-4 h-4"/> Remover Duplicatas
               </button>
