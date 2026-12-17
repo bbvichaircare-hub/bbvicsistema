@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
+import { sendPasswordResetEmail } from 'firebase/auth';
+import { auth } from '@/lib/firebase';
 import { Loader2, Eye, EyeOff, CheckCircle2 } from 'lucide-react';
 
 const SPARKS = [
@@ -44,12 +46,25 @@ export function Login() {
   const [loading, setLoading] = useState(false);
   const [showPass, setShowPass] = useState(false);
 
+  const [enviandoReset, setEnviandoReset] = useState(false);
+  const esqueciSenha = async () => {
+    const em = email.trim().toLowerCase();
+    if (!em) { toast.error('Digite seu email no campo acima e clique de novo em "Esqueci minha senha"'); return; }
+    setEnviandoReset(true);
+    try {
+      await sendPasswordResetEmail(auth, em);
+      toast.success(`Se ${em} estiver cadastrado, chegará um email para criar uma nova senha (veja também a caixa de spam).`, { duration: 9000 });
+    } catch (e: any) {
+      toast.error(e?.code === 'auth/invalid-email' ? 'Email inválido' : 'Não foi possível enviar agora. Tente de novo em alguns minutos.');
+    } finally { setEnviandoReset(false); }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !password) { toast.error('Preencha email e senha'); return; }
     setLoading(true);
     try {
-      await login(email, password);
+      await login(email.trim(), password);
       import('@/lib/auditLog').then(({ logActivity }) => logActivity(`Login realizado`, `Usuário ${email} fez login`, 'login')).catch(() => {});
       navigate('/');
     }
@@ -216,6 +231,11 @@ export function Login() {
                 {loading ? <><Loader2 className="w-4 h-4 animate-spin"/>Entrando...</> : 'Entrar no Sistema'}
               </button>
             </form>
+            <div className="text-center mt-3">
+              <button type="button" onClick={esqueciSenha} disabled={enviandoReset} className="text-xs font-medium text-[#6F2738] hover:underline disabled:opacity-50">
+                {enviandoReset ? 'Enviando...' : 'Esqueci minha senha'}
+              </button>
+            </div>
 
             <div className="flex items-center gap-3 mt-6">
               <div className="flex-1 h-px bg-gray-100"/>
