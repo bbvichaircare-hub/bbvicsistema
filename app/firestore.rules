@@ -17,10 +17,12 @@ service cloud.firestore {
              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
     }
 
-    // Verifica se é vendedor (role = 'vendedor')
+    // Verifica se é vendedor (role = 'vendedor' ou 'personalizado').
+    // 'personalizado' tem os mesmos limites de dados do vendedor; as telas
+    // que ele abre são escolhidas no cadastro (caixinhas de permissão).
     function isVendedor() {
       return isAuthenticated() &&
-             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'vendedor';
+             get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['vendedor', 'personalizado'];
     }
 
     // Verifica se o usuário é dono do recurso (vendedor_id == auth.uid)
@@ -57,7 +59,7 @@ service cloud.firestore {
     function isEquipe() {
       return isAuthenticated() &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'vendedor'];
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'vendedor', 'personalizado'];
     }
 
     // Valida se campos críticos não foram alterados indevidamente
@@ -81,7 +83,7 @@ service cloud.firestore {
       // Criação: Apenas admin pode criar usuários
       allow create: if isAdmin() &&
                       request.resource.data.keys().hasAll(['email', 'nome', 'role', 'ativo']) &&
-                      request.resource.data.role in ['admin', 'vendedor'];
+                      request.resource.data.role in ['admin', 'vendedor', 'personalizado'];
 
       // Atualização: Admin pode atualizar qualquer um.
       // SEGURANÇA: o próprio usuário só pode alterar dados de perfil. Antes ele

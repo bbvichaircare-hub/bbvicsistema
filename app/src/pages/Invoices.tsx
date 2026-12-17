@@ -893,9 +893,9 @@ export function Invoices() {
                             Corrigir
                           </button>
                         )}
-                        <button onClick={() => setDeleteConfirm({ id: inv.id!, numero: inv.numero, cliente: inv.cliente_nome })} className="p-1.5 rounded-lg bg-red-50 text-red-400 hover:bg-red-100" title="Excluir fatura">
+                        {isAdmin && (<button onClick={() => setDeleteConfirm({ id: inv.id!, numero: inv.numero, cliente: inv.cliente_nome })} className="p-1.5 rounded-lg bg-red-50 text-red-400 hover:bg-red-100" title="Excluir fatura">
                           <Trash2 className="w-4 h-4" />
-                        </button>
+                        </button>)}
                       </div>
                     </td>
                   </tr>
@@ -951,9 +951,9 @@ export function Invoices() {
                       <button onClick={() => navigate(`/invoices/${inv.id}/editar`)} className="p-2 rounded-lg bg-gray-100 text-gray-600">
                         <Eye className="w-4 h-4" />
                       </button>
-                      <button onClick={() => setDeleteConfirm({ id: inv.id!, numero: inv.numero, cliente: inv.cliente_nome })} className="p-2 rounded-lg bg-red-50 text-red-400 hover:bg-red-100">
+                      {isAdmin && (<button onClick={() => setDeleteConfirm({ id: inv.id!, numero: inv.numero, cliente: inv.cliente_nome })} className="p-2 rounded-lg bg-red-50 text-red-400 hover:bg-red-100">
                         <Trash2 className="w-4 h-4" />
-                      </button>
+                      </button>)}
                     </div>
                   </div>
                   {inv.status === 'parcial' && (inv as any).valor_pago > 0 && (

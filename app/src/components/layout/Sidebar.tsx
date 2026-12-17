@@ -6,6 +6,7 @@ import {
   TrendingUp, ShoppingCart, Calendar, Store, PackageCheck
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import type { Permissao } from '@/types';
 import { cn } from '@/lib/utils';
 import { useState } from 'react';
 
@@ -16,14 +17,15 @@ interface SidebarProps {
 }
 
 // Items visible to ALL authenticated users (admin + vendor)
-const vendorItems = [
-  { path: '/',           icon: LayoutDashboard, label: 'Dashboard' },
-  { path: '/clientes',   icon: Users,           label: 'Clientes' },
-  { path: '/estimates',  icon: ClipboardList,   label: 'Orçamentos' },
-  { path: '/invoices',   icon: Receipt,         label: 'Faturas' },
-  { path: '/agenda',     icon: Calendar,        label: 'Agenda' },
-  { path: '/produtos',   icon: Package,         label: 'Produtos' },
-  { path: '/crm',        icon: Store,           label: 'CRM - Visitas' },
+// perm: permissão exigida para quem não é admin (tipo "Personalizado" segue as caixinhas)
+const vendorItems: { path: string; icon: any; label: string; perm?: Permissao; soAdmin?: boolean }[] = [
+  { path: '/',           icon: LayoutDashboard, label: 'Dashboard',     perm: 'dashboard' },
+  { path: '/clientes',   icon: Users,           label: 'Clientes',      perm: 'clientes' },
+  { path: '/estimates',  icon: ClipboardList,   label: 'Orçamentos',    perm: 'orcamentos' },
+  { path: '/invoices',   icon: Receipt,         label: 'Faturas',       perm: 'faturas' },
+  { path: '/agenda',     icon: Calendar,        label: 'Agenda',        perm: 'agenda' },
+  { path: '/produtos',   icon: Package,         label: 'Produtos',      soAdmin: true },
+  { path: '/crm',        icon: Store,           label: 'CRM - Visitas', perm: 'crm' },
 ];
 
 // Items visible only to admin
@@ -41,7 +43,7 @@ const adminOnlyItems = [
 ];
 
 export function Sidebar({ isOpen, onClose, isMobile }: SidebarProps) {
-  const { user, logout, isAdmin } = useAuth();
+  const { user, logout, isAdmin, temPermissao } = useAuth();
   const location = useLocation();
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -91,7 +93,7 @@ export function Sidebar({ isOpen, onClose, isMobile }: SidebarProps) {
       {/* Navegação */}
       <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-0.5">
         {/* Vendor items (visible to all) */}
-        {vendorItems.map(item => <Item key={item.path} {...item} />)}
+        {vendorItems.filter(i => isAdmin || (!i.soAdmin && (!i.perm || temPermissao(i.perm)))).map(item => <Item key={item.path} {...item} />)}
 
         {/* Admin-only items */}
         {isAdmin && (
@@ -122,7 +124,7 @@ export function Sidebar({ isOpen, onClose, isMobile }: SidebarProps) {
               <p className="text-xs font-medium text-gray-800 truncate">{user.nome}</p>
               {isAdmin
                 ? <span className="text-[9px] text-[#6F2738] font-bold">ADMIN</span>
-                : <span className="text-[9px] text-blue-500 font-bold">VENDEDOR</span>
+                : <span className="text-[9px] text-blue-500 font-bold">{user.role === 'personalizado' ? 'EQUIPE' : 'VENDEDOR'}</span>
               }
             </div>
           </div>
