@@ -12,6 +12,7 @@ import { InventarioModal } from '@/components/InventarioModal';
 import { useConfirmarSenha } from '@/components/ConfirmarSenha';
 import { KitItensEditor } from '@/components/KitItensEditor';
 import { EstoqueMinimoModal } from '@/components/EstoqueMinimoModal';
+import { vendidosPorProduto, minimoUmMes, ehKitConfigurado } from '@/lib/vendasProduto';
 
 interface ProdutoForm {
   nome: string
@@ -215,6 +216,15 @@ export function EstoqueAvancado() {
   const [zerando, setZerando] = useState(false);
   const [showInventario, setShowInventario] = useState(false);
   const [showMinimo, setShowMinimo] = useState(false);
+  // Mínimo para 1 mês (média dos últimos 3 meses), calculado uma vez ao abrir a tela
+  const MESES_MEDIA = 3;
+  const [vendidos3m, setVendidos3m] = useState<Record<string, number> | null>(null);
+  const mediaCarregada = useRef(false);
+  useEffect(() => {
+    if (mediaCarregada.current || produtos.length === 0) return;
+    mediaCarregada.current = true;
+    vendidosPorProduto(produtos, MESES_MEDIA).then(r => setVendidos3m(r.vendidos)).catch(e => { console.error('Erro média de vendas:', e); mediaCarregada.current = false; });
+  }, [produtos]);
   const { pedirSenha, modalSenha } = useConfirmarSenha();
   const comSenha = (descricao: string, fn: () => void) => async () => { if (await pedirSenha(descricao)) fn(); };
   const handleZerarEstoque = async () => {
@@ -739,6 +749,7 @@ export function EstoqueAvancado() {
                     <th className="px-5 py-3 font-medium hidden md:table-cell">Categoria</th>
                     <th className="px-5 py-3 font-medium text-center">Estoque</th>
                     <th className="px-5 py-3 font-medium text-center hidden sm:table-cell">Mínimo</th>
+                    <th className="px-5 py-3 font-medium text-center hidden sm:table-cell" title={`Média de vendas por mês dos últimos ${MESES_MEDIA} meses`}>Mín. 1 mês</th>
                     <th className="px-5 py-3 font-medium text-right">Custo</th>
                     <th className="px-5 py-3 font-medium text-right">Venda</th>
                     <th className="px-5 py-3 font-medium text-right hidden sm:table-cell">Margem %</th>
@@ -770,6 +781,22 @@ export function EstoqueAvancado() {
                           )}
                         </td>
                         <td className="px-5 py-4 text-center text-gray-400 text-sm hidden sm:table-cell">{produto.estoque_minimo||0}</td>
+                        <td className="px-5 py-4 text-center text-sm hidden sm:table-cell">
+                          {ehKitConfigurado(produto) ? <span className="text-xs text-gray-300" title="Kit: a venda conta para os itens do kit">kit</span>
+                            : vendidos3m === null ? <span className="text-gray-300">…</span>
+                            : (() => {
+                                const vend = vendidos3m[produto.id!] || 0;
+                                const sug = minimoUmMes(vend, MESES_MEDIA);
+                                const dif = sug !== (Number(produto.estoque_minimo) || 0);
+                                const falta = sug > 0 && (Number(produto.estoque) || 0) < sug;
+                                return (
+                                  <span title={`Vendeu ${vend} nos últimos ${MESES_MEDIA} meses (${(vend / MESES_MEDIA).toFixed(1)}/mês)`}>
+                                    <span className={`font-semibold ${falta ? 'text-red-600' : dif ? 'text-[#6F2738]' : 'text-gray-400'}`}>{sug}</span>
+                                    {falta && <span className="block text-[10px] text-red-500">comprar {sug - (Number(produto.estoque) || 0)}</span>}
+                                  </span>
+                                );
+                              })()}
+                        </td>
                         <td className="px-5 py-4 text-right text-sm font-medium text-gray-700">${((produto as any).preco_custo||0).toFixed(2)}</td>
                         <td className="px-5 py-4 text-right text-sm font-semibold text-gray-900">${((produto as any).preco||0).toFixed(2)}</td>
                         <td className="px-5 py-4 text-right hidden sm:table-cell">
