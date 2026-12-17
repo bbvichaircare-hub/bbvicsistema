@@ -127,7 +127,7 @@ function App() {
             <Route path="/produtos" element={<Produtos />} />
             <Route path="/produtos/novo" element={<ProdutoForm />} />
             <Route path="/produtos/:id/editar" element={<ProdutoForm />} />
-            <Route path="/estoque" element={<EstoqueAvancado />} />
+            <Route path="/estoque" element={<RequireAdmin><EstoqueAvancado /></RequireAdmin>} />
 
             {/* Invoices */}
             <Route path="/invoices" element={<Invoices />} />
@@ -146,7 +146,7 @@ function App() {
             <Route path="/crm" element={<Crm />} />
 
             {/* Consignação */}
-            <Route path="/consignacao" element={<Consignacao />} />
+            <Route path="/consignacao" element={<RequireAdmin><Consignacao /></RequireAdmin>} />
 
             {/* Estimates */}
             <Route path="/estimates" element={<Estimates />} />
@@ -155,11 +155,11 @@ function App() {
             <Route path="/estimates/:id" element={<EstimateView />} />
 
             {/* Finance */}
-            <Route path="/despesas" element={<Despesas />} />
-            <Route path="/contas-pagar" element={<ContasPagar />} />
-            <Route path="/contas-receber" element={<ContasReceber />} />
-            <Route path="/compras" element={<Compras />} />
-            <Route path="/caixa" element={<Caixa />} />
+            <Route path="/despesas" element={<RequireAdmin><Despesas /></RequireAdmin>} />
+            <Route path="/contas-pagar" element={<RequireAdmin><ContasPagar /></RequireAdmin>} />
+            <Route path="/contas-receber" element={<RequireAdmin><ContasReceber /></RequireAdmin>} />
+            <Route path="/compras" element={<RequireAdmin><Compras /></RequireAdmin>} />
+            <Route path="/caixa" element={<RequireAdmin><Caixa /></RequireAdmin>} />
 
             {/* Projetos */}
             <Route path="/projetos" element={<Projetos />} />
@@ -173,15 +173,15 @@ function App() {
             <Route path="/quilometragem" element={<Quilometragem />} />
 
             {/* Reports */}
-            <Route path="/relatorios" element={<Relatorios />} />
+            <Route path="/relatorios" element={<RequireAdmin><Relatorios /></RequireAdmin>} />
             <Route path="/relatorios/impostos" element={<RequireAdmin><RelatorioImpostos /></RequireAdmin>} />
 
             {/* Other */}
-            <Route path="/comissoes" element={<Comissoes />} />
+            <Route path="/comissoes" element={<RequireAdmin><Comissoes /></RequireAdmin>} />
             <Route path="/vendedores" element={<RequireAdmin><Vendedores /></RequireAdmin>} />
 
-            <Route path="/configuracoes" element={<Configuracoes />} />
-            <Route path="/configuracoes/lembretes" element={<ConfiguracoesLembretes />} />
+            <Route path="/configuracoes" element={<RequireAdmin><Configuracoes /></RequireAdmin>} />
+            <Route path="/configuracoes/lembretes" element={<RequireAdmin><ConfiguracoesLembretes /></RequireAdmin>} />
             <Route path="/backup" element={<RequireAdmin><Backup /></RequireAdmin>} />
 
             {/* Profile */}

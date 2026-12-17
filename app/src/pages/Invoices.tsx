@@ -707,7 +707,8 @@ export function Invoices() {
         )}
       </div>
 
-      {/* Cards Totais */}
+      {/* Cards Totais — só admin (equipe não vê os totais da empresa) */}
+      {isAdmin && (<>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <button
           onClick={() => setActiveCard(activeCard === 'pago' ? null : 'pago')}
@@ -763,6 +764,7 @@ export function Invoices() {
           </button>
         </div>
       )}
+      </>)}
 
       {/* Filtros */}
       <div className="flex gap-3 flex-wrap">
