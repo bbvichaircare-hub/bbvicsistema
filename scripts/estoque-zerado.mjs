@@ -10,3 +10,7 @@ console.log(`\n=== NEGATIVOS (${neg.length}) ===`); neg.forEach(p => console.log
 console.log(`\n=== ZERADOS (${zero.length}) ===`); zero.sort((a, b) => (a.nome || '').localeCompare(b.nome || '')).forEach(p => console.log(`0\t${p.nome}\t[${p.categoria || '-'}]`))
 const kitsSemItens = prods.filter(p => p.eh_kit && p.ativo !== false && p.kit_tipo !== 'escolha' && !(Array.isArray(p.kit_itens) && p.kit_itens.length))
 console.log(`\n=== KITS SEM ITENS CADASTRADOS (${kitsSemItens.length}) ===`); kitsSemItens.forEach(p => console.log(p.nome))
+
+// Lista para conferir contagens (só produtos): id | codigo_fornecedor | estoque | nome
+console.log('\n=== LISTA PRODUTOS ===')
+prods.filter(p => p.ativo !== false).forEach(p => console.log(`${p.id}|${p.codigo_fornecedor || ''}|${Number(p.estoque) || 0}|${p.eh_kit ? 'KIT' : ''}|${p.nome}`))
