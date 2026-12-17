@@ -134,13 +134,13 @@ service cloud.firestore {
       // Criação e Deleção: Apenas admin
       allow create, delete: if isAdmin();
 
-      // Atualização: admin pode tudo. Equipe (vendedor) só pode BAIXAR o estoque
-      // na venda (campo estoque diminuindo), sem mexer em mais nada do produto.
+      // Atualização: admin pode tudo. Equipe (vendedor) só mexe no campo estoque:
+      // baixa na venda e devolve quando o cliente muda o pedido (fatura editada).
+      // Nenhum outro campo do produto (preço, custo, nome...) pode ser alterado.
       allow update: if isAdmin() ||
                       (isUserActive() && isEquipe() &&
                        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estoque', 'updated_at']) &&
-                       request.resource.data.estoque is number &&
-                       request.resource.data.estoque < resource.data.get('estoque', 0));
+                       request.resource.data.estoque is number);
     }
 
     // ============================================

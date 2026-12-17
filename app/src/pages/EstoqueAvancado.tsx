@@ -55,7 +55,7 @@ const tipoCls: Record<string, string> = {
 }
 const tipoLabel: Record<string, string> = {
   entrada: 'Entrada',
-  saida:   'Sa\u00edda',
+  saida:   'Saída',
   ajuste:  'Ajuste',
   venda:   'Venda',
 }
@@ -139,10 +139,10 @@ export function EstoqueAvancado() {
 
   const handleAjuste = async (produtoId: string, tipo: 'entrada' | 'saida') => {
     const qtd = parseInt(quantidadeAjuste);
-    if (!qtd || qtd <= 0) { toast.error('Quantidade inv\u00e1lida'); return; }
+    if (!qtd || qtd <= 0) { toast.error('Quantidade inválida'); return; }
     const produto = produtos.find(p => p.id === produtoId);
     if (!produto) return;
-    if (tipo==='saida' && (produto.estoque||0) - qtd < 0) { toast.error('Estoque n\u00e3o pode ficar negativo'); return; }
+    if (tipo==='saida' && (produto.estoque||0) - qtd < 0) { toast.error('Estoque não pode ficar negativo'); return; }
     try {
       await updateDoc(doc(db, 'produtos', produtoId), { estoque: increment(tipo==='entrada' ? qtd : -qtd), updated_at: Timestamp.now() });
       await registrarMovimento(produto, tipo, qtd);
@@ -177,7 +177,7 @@ export function EstoqueAvancado() {
   const calcMargem = (custo: number, venda: number) => venda > 0 ? Math.round(((venda - custo) / custo) * 10000) / 100 : 0;
 
   const handleSave = async () => {
-    if (!form.nome.trim()) { toast.error('Nome obrigat\u00f3rio'); return; }
+    if (!form.nome.trim()) { toast.error('Nome obrigatório'); return; }
     if (form.eh_kit && form.kit_tipo === 'escolha' && (!(parseInt(form.kit_qtd_total) > 0) || (form.kit_opcoes||[]).filter(k=>k.produto_id).length === 0)) { toast.error('Oferta "cliente escolhe": informe a quantidade total e pelo menos uma opção.'); return; }
     setSaving(true);
     try {
@@ -299,11 +299,11 @@ export function EstoqueAvancado() {
     const rows = produtos.map(p => ({
       'Nome': p.nome,
       'Categoria': p.categoria || '',
-      'Pre\u00e7o Venda ($)': (p as any).preco || 0,
-      'Pre\u00e7o Custo ($)': (p as any).preco_custo || 0,
+      'Preço Venda ($)': (p as any).preco || 0,
+      'Preço Custo ($)': (p as any).preco_custo || 0,
       'Margem (%)': (p as any).margem_lucro || 0,
       'Estoque': p.estoque || 0,
-      'Estoque M\u00ednimo': p.estoque_minimo || 0,
+      'Estoque Mínimo': p.estoque_minimo || 0,
       'Unidade': (p as any).unidade || 'un',
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
@@ -321,13 +321,13 @@ export function EstoqueAvancado() {
       'Quantidade': m.quantidade,
       'Estoque Antes': m.estoque_antes,
       'Estoque Depois': m.estoque_depois,
-      'Observa\u00e7\u00e3o': m.observacao || '',
+      'Observação': m.observacao || '',
     }));
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Hist\u00f3rico');
+    XLSX.utils.book_append_sheet(wb, ws, 'Histórico');
     XLSX.writeFile(wb, `historico_estoque_${new Date().toISOString().split('T')[0]}.xlsx`);
-    toast.success('Hist\u00f3rico exportado!');
+    toast.success('Histórico exportado!');
   };
 
   const getCol = (row: any, ...keys: string[]) => {
@@ -607,7 +607,7 @@ export function EstoqueAvancado() {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Controle de Estoque</h1>
-          <p className="text-gray-500 text-sm">Gerencie produtos, quantidades e pre\u00e7os</p>
+          <p className="text-gray-500 text-sm">Gerencie produtos, quantidades e preços</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           {activeTab === 'produtos' ? (
@@ -685,7 +685,7 @@ export function EstoqueAvancado() {
           onClick={() => { setActiveTab('historico'); fetchMovimentos(); }}
           className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${activeTab==='historico' ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-700'}`}
         >
-          <History className="w-4 h-4"/> Hist\u00f3rico
+          <History className="w-4 h-4"/> Histórico
         </button>
       </div>
 
@@ -698,7 +698,7 @@ export function EstoqueAvancado() {
                 <div className="w-9 h-9 rounded-xl bg-blue-100 flex items-center justify-center"><ShoppingBag className="w-4 h-4 text-blue-600"/></div>
               </div>
               <p className="text-2xl font-bold text-gray-900">${fmt(totalValorVenda)}</p>
-              <p className="text-xs text-gray-400 mt-1">{totalItens} unidades \u00b7 pre\u00e7o de venda</p>
+              <p className="text-xs text-gray-400 mt-1">{totalItens} unidades · preço de venda</p>
             </div>
             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
               <div className="flex items-center justify-between mb-3">
@@ -710,7 +710,7 @@ export function EstoqueAvancado() {
             </div>
             <div className="bg-white rounded-2xl border border-gray-200 shadow-sm p-5">
               <div className="flex items-center justify-between mb-3">
-                <span className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Margem M\u00e9dia</span>
+                <span className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Margem Média</span>
                 <div className={`w-9 h-9 rounded-xl flex items-center justify-center ${margemMediaGeral>=30?'bg-green-100':margemMediaGeral>=15?'bg-amber-100':'bg-red-100'}`}>
                   <DollarSign className={`w-4 h-4 ${margemMediaGeral>=30?'text-green-600':margemMediaGeral>=15?'text-amber-600':'text-red-600'}`}/>
                 </div>
@@ -742,7 +742,7 @@ export function EstoqueAvancado() {
                     {baixoEstoque.map(p => (
                       <span key={p.id} className="inline-flex items-center gap-1 text-xs bg-white border border-amber-200 text-amber-700 px-2.5 py-1 rounded-full">
                         <span className="font-medium">{p.nome}</span>
-                        <span className="text-amber-400">\u00b7</span>
+                        <span className="text-amber-400">·</span>
                         <span>{p.estoque || 0} un</span>
                       </span>
                     ))}
@@ -858,7 +858,7 @@ export function EstoqueAvancado() {
                               <div className="flex items-center gap-1">
                                 <input type="number" min="1" value={quantidadeAjuste} onChange={e=>setQuantidadeAjuste(e.target.value)} placeholder="Qtd" className="w-14 px-2 py-1.5 text-sm rounded-lg border border-gray-200 text-gray-900 text-center focus:outline-none focus:border-[#6F2738]" autoFocus/>
                                 <button onClick={()=>handleAjuste(produto.id!,'entrada')} className="p-1.5 rounded-lg bg-green-100 text-green-600 hover:bg-green-200" title="Entrada"><Plus className="w-4 h-4"/></button>
-                                <button onClick={()=>handleAjuste(produto.id!,'saida')} className="p-1.5 rounded-lg bg-red-100 text-red-500 hover:bg-red-200" title="Sa\u00edda"><Minus className="w-4 h-4"/></button>
+                                <button onClick={()=>handleAjuste(produto.id!,'saida')} className="p-1.5 rounded-lg bg-red-100 text-red-500 hover:bg-red-200" title="Saída"><Minus className="w-4 h-4"/></button>
                                 <button onClick={()=>{setAjustando(null);setQuantidadeAjuste('');}} className="p-1.5 rounded-lg bg-gray-100 text-gray-500"><RotateCcw className="w-4 h-4"/></button>
                               </div>
                             ) : (
@@ -933,7 +933,7 @@ export function EstoqueAvancado() {
               <div className="text-center py-12">
                 <History className="w-10 h-10 text-gray-300 mx-auto mb-3"/>
                 <p className="text-gray-500 text-sm">Nenhum movimento encontrado</p>
-                <p className="text-gray-400 text-xs mt-1">Os movimentos aparecem aqui conforme voc\u00ea faz ajustes ou registra vendas</p>
+                <p className="text-gray-400 text-xs mt-1">Os movimentos aparecem aqui conforme você faz ajustes ou registra vendas</p>
               </div>
             ) : (
               <>
@@ -946,7 +946,7 @@ export function EstoqueAvancado() {
                         <th className="px-5 py-3 font-medium text-center">Tipo</th>
                         <th className="px-5 py-3 font-medium text-center">Quantidade</th>
                         <th className="px-5 py-3 font-medium text-center">Antes \u2192 Depois</th>
-                        <th className="px-5 py-3 font-medium">Observa\u00e7\u00e3o</th>
+                        <th className="px-5 py-3 font-medium">Observação</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
@@ -1067,14 +1067,14 @@ export function EstoqueAvancado() {
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={labelCls}>Pre\u00e7o de Venda ($)</label>
+                  <label className={labelCls}>Preço de Venda ($)</label>
                   <div className="relative">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
                     <input type="number" step="0.01" value={form.preco} onChange={e=>setForm(f=>({...f,preco:e.target.value}))} placeholder="0.00" className={`${inputCls} pl-7`}/>
                   </div>
                 </div>
                 <div>
-                  <label className={labelCls}>Pre\u00e7o de Custo ($)</label>
+                  <label className={labelCls}>Preço de Custo ($)</label>
                   <div className="relative">
                     <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">$</span>
                     <input type="number" step="0.01" value={form.preco_custo} onChange={e=>setForm(f=>({...f,preco_custo:e.target.value}))} placeholder="0.00" className={`${inputCls} pl-7`}/>
@@ -1109,7 +1109,7 @@ export function EstoqueAvancado() {
                   <input type="number" min="0" value={form.estoque} onChange={e=>setForm(f=>({...f,estoque:e.target.value}))} className={inputCls}/>
                 </div>
                 <div>
-                  <label className={labelCls}>Estoque M\u00ednimo</label>
+                  <label className={labelCls}>Estoque Mínimo</label>
                   <input type="number" min="0" value={form.estoque_minimo} onChange={e=>setForm(f=>({...f,estoque_minimo:e.target.value}))} className={inputCls}/>
                 </div>
               </div>
@@ -1148,7 +1148,7 @@ export function EstoqueAvancado() {
             <div className="px-5 py-4 border-t border-gray-100 flex gap-3">
               <button onClick={()=>setShowModal(false)} className="flex-1 py-3 rounded-xl border border-gray-200 text-gray-600 text-sm font-medium hover:bg-gray-50">Cancelar</button>
               <button onClick={handleSave} disabled={saving} className="flex-[2] py-3 rounded-xl bg-[#6F2738] text-white text-sm font-bold hover:bg-[#4A1A26] disabled:opacity-50">
-                {saving ? 'Salvando...' : (editingId ? 'Salvar Altera\u00e7\u00f5es' : 'Criar Produto')}
+                {saving ? 'Salvando...' : (editingId ? 'Salvar Alterações' : 'Criar Produto')}
               </button>
             </div>
           </div>

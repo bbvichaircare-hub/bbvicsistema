@@ -101,41 +101,109 @@ export async function baixarEstoqueFatura(invoiceId: string | null, items: any[]
   return r
 }
 
-/**
- * Venda sem estoque não é permitida: devolve o que falta para vender estes itens.
- * Kits são conferidos pelos produtos de dentro (mesma regra da baixa). Lista vazia = pode vender.
- */
-export async function faltasDeEstoque(items: any[]): Promise<{ produto_id: string; nome: string; precisa: number; tem: number }[]> {
-  const { getDocFromServer } = await import('firebase/firestore')
+/** Quanto cada produto consome (kits viram os produtos de dentro). */
+async function consumoPorProduto(items: any[], ler: (id: string) => Promise<any>): Promise<Map<string, number>> {
+  const m = new Map<string, number>()
+  for (const item of items || []) {
+    if (!item?.produto_id) continue
+    const prod = await ler(item.produto_id)
+    if (!prod) continue
+    const comps = componentesDoItem(item, prod)
+    if (comps === null) m.set(item.produto_id, (m.get(item.produto_id) || 0) + (Number(item.quantidade) || 1))
+    else for (const k of comps) m.set(k.produto_id, (m.get(k.produto_id) || 0) + k.quantidade)
+  }
+  return m
+}
+
+function leitorProdutos() {
   const cache = new Map<string, any>()
-  const ler = async (id: string) => {
+  return async (id: string) => {
     if (!cache.has(id)) {
+      const { getDocFromServer } = await import('firebase/firestore')
       const ref = doc(db, 'produtos', id)
       const s = await getDocFromServer(ref).catch(() => getDoc(ref))
       cache.set(id, s.exists() ? s.data() : null)
     }
     return cache.get(id)
   }
-  const precisa = new Map<string, number>()
-  for (const item of items || []) {
-    if (!item?.produto_id) continue
-    const prod = await ler(item.produto_id)
-    if (!prod) continue
-    const comps = componentesDoItem(item, prod)
-    if (comps === null) precisa.set(item.produto_id, (precisa.get(item.produto_id) || 0) + (Number(item.quantidade) || 1))
-    else for (const k of comps) precisa.set(k.produto_id, (precisa.get(k.produto_id) || 0) + k.quantidade)
-  }
+}
+
+/**
+ * O que falta para vender estes itens. Com `anteriores` (edição de fatura já baixada),
+ * só conta o que a mudança acrescenta. Lista vazia = tem estoque.
+ */
+export async function faltasDeEstoque(items: any[], anteriores: any[] = []): Promise<{ produto_id: string; nome: string; precisa: number; tem: number }[]> {
+  const ler = leitorProdutos()
+  const novo = await consumoPorProduto(items, ler)
+  const antigo = await consumoPorProduto(anteriores, ler)
   const faltas: { produto_id: string; nome: string; precisa: number; tem: number }[] = []
-  for (const [id, qtd] of precisa) {
+  for (const [id, qtd] of novo) {
+    const extra = qtd - (antigo.get(id) || 0)
+    if (extra <= 0) continue
     const p = await ler(id)
     if (!p) continue
     const tem = Number(p.estoque) || 0
-    if (tem < qtd) faltas.push({ produto_id: id, nome: p.nome || 'Produto', precisa: qtd, tem })
+    if (tem < extra) faltas.push({ produto_id: id, nome: p.nome || 'Produto', precisa: extra, tem })
   }
   return faltas
 }
 
 /** Mensagem pronta para mostrar quando falta estoque. */
 export function mensagemFaltas(f: { nome: string; precisa: number; tem: number }[]): string {
-  return 'Sem estoque suficiente — venda não permitida:\n' + f.map(x => `• ${x.nome}: precisa ${x.precisa}, tem ${x.tem}`).join('\n') + '\nDê entrada no estoque antes de vender.'
+  return f.map(x => `• ${x.nome}: precisa ${x.precisa}, tem ${x.tem}`).join('\n')
+}
+
+/**
+ * Confere o estoque antes de gravar a venda, seguindo a chave em Configurações:
+ * - bloqueio ligado: mostra o que falta e NÃO deixa salvar;
+ * - bloqueio desligado: mostra o que falta e pergunta se quer vender mesmo assim.
+ * Devolve true se pode seguir.
+ */
+export async function conferirEstoqueAntesDeVender(items: any[], anteriores: any[] = []): Promise<boolean> {
+  const { toast } = await import('sonner')
+  let faltas
+  try { faltas = await faltasDeEstoque(items, anteriores) }
+  catch (e) { console.error(e); toast.error('Não foi possível conferir o estoque. Tente de novo.'); return false }
+  if (faltas.length === 0) return true
+  let bloquear = false
+  try {
+    const c = await getDoc(doc(db, 'configuracoes', 'estoque'))
+    bloquear = c.exists() && c.data().bloquear_venda_sem_estoque === true
+  } catch { /* sem config: só avisa */ }
+  const lista = mensagemFaltas(faltas)
+  if (bloquear) {
+    toast.error('Sem estoque suficiente — venda não permitida:\n' + lista + '\nDê entrada no estoque antes de vender.', { duration: 12000, style: { whiteSpace: 'pre-line' } })
+    return false
+  }
+  return window.confirm('Atenção: falta estoque\n\n' + lista + '\n\nO estoque ficará negativo. Vender mesmo assim?')
+}
+
+/**
+ * Fatura editada (cliente mudou o pedido): o estoque passa a refletir a versão final.
+ * Devolve o que saiu do pedido e baixa o que entrou (só a diferença, por produto).
+ */
+export async function ajustarEstoqueEdicao(anteriores: any[], novos: any[], observacao: string): Promise<{ ok: number; falhas: number }> {
+  const ler = leitorProdutos()
+  const antigo = await consumoPorProduto(anteriores, ler)
+  const novo = await consumoPorProduto(novos, ler)
+  const ids = new Set([...antigo.keys(), ...novo.keys()])
+  let ok = 0, falhas = 0
+  for (const id of ids) {
+    const diff = (novo.get(id) || 0) - (antigo.get(id) || 0) // >0 baixa mais ; <0 devolve
+    if (diff === 0) continue
+    try {
+      const p = await ler(id)
+      if (!p) continue
+      const antes = Number(p.estoque) || 0
+      await updateDoc(doc(db, 'produtos', id), { estoque: increment(-diff), updated_at: Timestamp.now() })
+      await addDoc(collection(db, 'movimentos_estoque'), {
+        produto_id: id, produto_nome: p.nome || '',
+        tipo: diff > 0 ? 'venda' : 'entrada',
+        quantidade: Math.abs(diff), estoque_antes: antes, estoque_depois: antes - diff,
+        observacao, created_at: Timestamp.now(),
+      }).catch(e => console.error('Erro ao registrar movimento:', e))
+      ok++
+    } catch (e) { console.error('Erro ao ajustar estoque:', e); falhas++ }
+  }
+  return { ok, falhas }
 }

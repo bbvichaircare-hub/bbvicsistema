@@ -8,7 +8,7 @@ import {
 import { db } from '@/lib/firebase';
 import { obterLista } from '@/lib/liveCollection'
 import { KitEscolhaPicker, ehOfertaEscolha, totalNecessario, composicaoParaItem, textoComposicao } from '@/components/KitEscolhaPicker';
-import { baixarEstoqueFatura, faltasDeEstoque, mensagemFaltas } from '@/lib/estoque';
+import { baixarEstoqueFatura, conferirEstoqueAntesDeVender, ajustarEstoqueEdicao } from '@/lib/estoque';
 import { formatCurrency } from '@/lib/utils';
 import { toast } from 'sonner';
 import { v4 as uuidv4 } from 'uuid';
@@ -451,12 +451,12 @@ export function InvoiceForm() {
   const handleSave = async () => {
     if (!cliente) { toast.error('Selecione um cliente'); return; }
     if (items.length === 0) { toast.error('Adicione pelo menos um item'); return; }
-    if (!isEditing) {
-      // Venda sem estoque não é permitida (kits: confere os produtos de dentro)
-      try {
-        const faltas = await faltasDeEstoque(items);
-        if (faltas.length > 0) { toast.error(mensagemFaltas(faltas), { duration: 12000, style: { whiteSpace: 'pre-line' } }); return; }
-      } catch (e) { console.error(e); toast.error('Não foi possível conferir o estoque. Tente de novo.'); return; }
+    // Estoque: confere antes de gravar (bloqueia ou avisa, conforme Configurações).
+    // Na edição de fatura já baixada, só conta o que o novo pedido acrescenta.
+    const estoqueJaBaixado = isEditing && (invoiceRaw as any)?.estoque_baixado === true;
+    const itensAnteriores: any[] = estoqueJaBaixado ? ((invoiceRaw as any)?.items || []) : [];
+    if (!isEditing || estoqueJaBaixado) {
+      if (!(await conferirEstoqueAntesDeVender(items, itensAnteriores))) return;
     }
     setSaving(true);
     try {
@@ -490,6 +490,8 @@ export function InvoiceForm() {
           updated_at: Timestamp.now(),
         };
         await updateDoc(doc(db, 'invoices', id), updateData);
+        // Cliente mudou o pedido: estoque passa a refletir a fatura final
+        if (estoqueJaBaixado) await ajustarEstoqueEdicao(itensAnteriores, items, `Fatura ${numero} alterada`);
       } else {
         const data = buildInvoiceData('rascunho');
         const ref = await addDoc(collection(db, 'invoices'), data);
@@ -509,12 +511,12 @@ export function InvoiceForm() {
     if (!cliente) { toast.error('Selecione um cliente'); return; }
     if (items.length === 0) { toast.error('Adicione pelo menos um item'); return; }
     if (!cliente.telefone) { toast.error('Cliente não tem número de telefone cadastrado'); return; }
-    if (!isEditing) {
-      // Venda sem estoque não é permitida (kits: confere os produtos de dentro)
-      try {
-        const faltas = await faltasDeEstoque(items);
-        if (faltas.length > 0) { toast.error(mensagemFaltas(faltas), { duration: 12000, style: { whiteSpace: 'pre-line' } }); return; }
-      } catch (e) { console.error(e); toast.error('Não foi possível conferir o estoque. Tente de novo.'); return; }
+    // Estoque: confere antes de gravar (bloqueia ou avisa, conforme Configurações).
+    // Na edição de fatura já baixada, só conta o que o novo pedido acrescenta.
+    const estoqueJaBaixado = isEditing && (invoiceRaw as any)?.estoque_baixado === true;
+    const itensAnteriores: any[] = estoqueJaBaixado ? ((invoiceRaw as any)?.items || []) : [];
+    if (!isEditing || estoqueJaBaixado) {
+      if (!(await conferirEstoqueAntesDeVender(items, itensAnteriores))) return;
     }
     setSaving(true);
     try {
@@ -552,6 +554,8 @@ export function InvoiceForm() {
           updated_at: Timestamp.now(),
         };
         await updateDoc(doc(db, 'invoices', id), updateData);
+        // Cliente mudou o pedido: estoque passa a refletir a fatura final
+        if (estoqueJaBaixado) await ajustarEstoqueEdicao(itensAnteriores, items, `Fatura ${numero} alterada`);
         invoiceDocId = id;
       } else {
         const data = { ...buildInvoiceData('enviado'), public_token: token };
