@@ -6,6 +6,7 @@ import {
   Timestamp, updateDoc, query, where
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { obterLista } from '@/lib/liveCollection'
 import { KitEscolhaPicker, ehOfertaEscolha, totalNecessario, composicaoParaItem, textoComposicao } from '@/components/KitEscolhaPicker';
 import { baixarEstoqueFatura } from '@/lib/estoque';
 import { formatCurrency } from '@/lib/utils';
@@ -153,8 +154,7 @@ export function InvoiceForm() {
       const clientesQuery = !verTodos
         ? query(clientesRef, where('vendedor_id', '==', user?.uid))
         : clientesRef;
-      const snap = await getDocs(clientesQuery);
-      const lista = snap.docs.map(d => ({ id: d.id, ...d.data() })) as Cliente[];
+      const lista = await obterLista<Cliente>(verTodos ? 'clientes:todos' : 'clientes:v:' + user?.uid, clientesQuery as any);
       setClientes(lista);
       // Pre-selecionar cliente se veio da página de clientes
       if (!id) {
@@ -174,8 +174,7 @@ export function InvoiceForm() {
 
   const fetchProdutos = async () => {
     try {
-      const snap = await getDocs(collection(db, 'produtos'));
-      const lista = snap.docs.map(d => ({ id: d.id, ...d.data() })) as Produto[];
+      const lista = await obterLista<Produto>('produtos:todos', collection(db, 'produtos'));
       setProdutos(lista);
     } catch (e: any) {
       console.error('Erro produtos', e);
@@ -291,7 +290,7 @@ export function InvoiceForm() {
           }
         }
         // Enriquecer itens com preco_original buscando preço atual do produto
-        const prodSnap = await getDocs(collection(db, 'produtos'))
+        const prodSnap = { docs: (await obterLista('produtos:todos', collection(db, 'produtos'))).map((x: any) => ({ id: x.id, data: () => x })) }
         const prodMap: Record<string, number> = {}
         prodSnap.docs.forEach(d => { prodMap[d.id] = (d.data() as any).preco_venda || 0 })
         setItems(data.items.map((item: any, i: number) => ({

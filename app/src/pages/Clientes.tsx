@@ -10,13 +10,13 @@ import {
   query,
   where,
   getDocs,
-  orderBy,
   deleteDoc,
   doc,
   addDoc,
   Timestamp
 } from "firebase/firestore"
 import { db } from "@/lib/firebase"
+import { obterLista } from "@/lib/liveCollection"
 import { Plus, Search, Users, Download, Upload, Trash2 } from "lucide-react"
 import * as XLSX from 'xlsx'
 import { useRef } from 'react'
@@ -45,35 +45,14 @@ export function Clientes() {
 
       setLoading(true)
 
-      let q
-
-      // Admin ou vendedor com acesso total ve todos os clientes
+      // Admin ou vendedor com acesso total ve todos os clientes.
+      // Conexão compartilhada com Nova Fatura/Orçamento: baixa uma vez e depois só o que mudou.
       const verTodos = isAdmin || user?.ver_todos_clientes === true
-      if (verTodos) {
-        q = query(
-          collection(db, "clientes"),
-          orderBy("nome")
-        )
-        const snapshot = await getDocs(q)
-        setClientes(
-          snapshot.docs.map(doc => ({
-            id: doc.id,
-            ...doc.data()
-          })) as Cliente[]
-        )
-      } else {
-        const vendorQ = query(
-          collection(db, "clientes"),
-          where("vendedor_id", "==", user?.uid)
-        )
-        const snapshot = await getDocs(vendorQ)
-        const list = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data()
-        })) as Cliente[]
-        list.sort((a, b) => (a.nome || '').localeCompare(b.nome || ''))
-        setClientes(list)
-      }
+      const lista = await obterLista<Cliente>(
+        verTodos ? 'clientes:todos' : 'clientes:v:' + user?.uid,
+        verTodos ? collection(db, "clientes") as any : query(collection(db, "clientes"), where("vendedor_id", "==", user?.uid)),
+      )
+      setClientes([...lista].sort((a, b) => (a.nome || '').localeCompare(b.nome || '')))
 
     } catch (error: any) {
 

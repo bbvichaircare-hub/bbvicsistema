@@ -181,6 +181,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await signOut(auth);
       setUser(null);
       toast.success('Logout realizado com sucesso');
+      // Apaga a cópia local dos dados deste aparelho (importante em celular/computador compartilhado)
+      try {
+        const { fecharTodasConexoes } = await import('@/lib/liveCollection');
+        fecharTodasConexoes();
+        const { terminate, clearIndexedDbPersistence } = await import('firebase/firestore');
+        await terminate(db);
+        await clearIndexedDbPersistence(db);
+      } catch { /* ignora */ }
+      window.location.href = '/login';
     } catch (error: any) {
       toast.error('Erro ao fazer logout');
       throw error;

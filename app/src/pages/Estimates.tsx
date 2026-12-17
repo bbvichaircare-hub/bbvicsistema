@@ -10,13 +10,13 @@ import {
   query,
   getDocs,
   getDoc,
-  orderBy,
   deleteDoc,
   doc,
   where
 } from "firebase/firestore"
 
 import { db } from "@/lib/firebase"
+import { useLiveCollection } from "@/lib/liveCollection"
 import { formatCurrency } from "@/lib/utils"
 import { toast } from "sonner"
 
@@ -46,52 +46,30 @@ export function Estimates() {
 
   const [prodMap, setProdMap] = useState<Record<string, number>>({})
 
+
+  // Conexão ao vivo compartilhada: baixa uma vez e depois só recebe o que mudou
+  const verTodosLive = isAdmin || user?.ver_todos_clientes === true
+  const live = useLiveCollection(
+    user ? `estimates:${verTodosLive ? 'todos' : 'v:' + user.uid}` : null,
+    user ? (verTodosLive ? query(collection(db, 'estimates')) : query(collection(db, 'estimates'), where('vendedor_id', '==', user.uid))) : null,
+  )
   useEffect(() => {
-    fetchEstimates()
-  }, [user, isAdmin])
+    if (live.loading) { setLoading(true); return }
+    if (live.error) toast.error('Erro ao carregar orçamentos: ' + (live.error.message || 'verifique permissões'))
+    const ms = (v: any) => v?.toDate?.()?.getTime?.() ?? (typeof v?.seconds === 'number' ? v.seconds * 1000 : 0)
+    // igual à versão anterior: a lista ordenada por created_at não incluía registros sem esse campo
+    setEstimates(live.docs.filter((d: any) => 'created_at' in d).sort((a: any, b: any) => ms(b.created_at) - ms(a.created_at)) as any)
+    setLoading(false)
+  }, [live.docs, live.loading, live.error])
 
-  const fetchEstimates = async () => {
-    if (!user) return
-    try {
-      setLoading(true)
+  // Catálogo para comparação de preços (conexão compartilhada com o Dashboard)
+  const prodLive = useLiveCollection(user ? 'produtos:todos' : null, user ? collection(db, 'produtos') as any : null)
+  useEffect(() => {
+    const map: Record<string, number> = {}
+    prodLive.docs.forEach((d: any) => { map[d.id] = d.preco_venda || 0 })
+    setProdMap(map)
+  }, [prodLive.docs])
 
-      // Carrega catálogo de produtos para comparação de preços
-      const prodSnap = await getDocs(collection(db, 'produtos'))
-      const map: Record<string, number> = {}
-      prodSnap.docs.forEach(d => { map[d.id] = (d.data() as any).preco_venda || 0 })
-      setProdMap(map)
-
-      const verTodos = isAdmin || user?.ver_todos_clientes === true
-      let q = verTodos
-        ? query(collection(db, 'estimates'), orderBy('created_at', 'desc'))
-        : query(collection(db, 'estimates'), where('vendedor_id', '==', user.uid), orderBy('created_at', 'desc'))
-      const snapshot = await getDocs(q)
-      const list = snapshot.docs.map(d => ({ id: d.id, ...d.data() })) as Estimate[]
-      setEstimates(list)
-    } catch (error: any) {
-      console.error('Erro ao buscar orçamentos:', error)
-      // Fallback sem orderBy se faltar índice
-      try {
-        const verTodos = isAdmin || user?.ver_todos_clientes === true
-        const q2 = verTodos
-          ? collection(db, 'estimates')
-          : query(collection(db, 'estimates'), where('vendedor_id', '==', user.uid))
-        const snapshot2 = await getDocs(q2)
-        let list2 = snapshot2.docs.map(d => ({ id: d.id, ...d.data() })) as Estimate[]
-        list2.sort((a, b) => {
-          const ta = (a as any).created_at?.toDate?.() ?? new Date(0)
-          const tb = (b as any).created_at?.toDate?.() ?? new Date(0)
-          return tb.getTime() - ta.getTime()
-        })
-        setEstimates(list2)
-        toast.warning('Orçamentos carregados sem ordenação (índice pendente)')
-      } catch (error2: any) {
-        toast.error('Erro ao carregar orçamentos: ' + (error2.message || 'verifique permissões'))
-      }
-    } finally {
-      setLoading(false)
-    }
-  }
 
   const handleDelete = async () => {
     if (!deleteConfirm) return
