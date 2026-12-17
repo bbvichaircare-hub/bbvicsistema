@@ -6,6 +6,7 @@ import {
   Timestamp, updateDoc, query, where
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { baixarEstoqueFatura } from '@/lib/estoque';
 import { formatCurrency } from '@/lib/utils';
 import { toast } from 'sonner';
 import { v4 as uuidv4 } from 'uuid';
@@ -32,53 +33,6 @@ function openWhatsApp(url: string) {
   a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
   document.body.appendChild(a); a.click();
   setTimeout(() => document.body.removeChild(a), 100);
-}
-
-async function baixarEstoqueProduto(deps: any, produtoId: string, qtd: number, obsExtra?: string) {
-  const { collection: col, addDoc: add, doc: d, updateDoc: up, Timestamp: T, getDoc: gdc, database } = deps;
-  const prodSnap = await gdc(d(database, 'produtos', produtoId));
-  if (!prodSnap.exists()) return;
-  const prod = prodSnap.data();
-  const estoque_antes = prod.estoque || 0;
-  // Permite estoque negativo: a venda sempre e registrada, o admin resolve depois com uma entrada
-  const estoque_depois = estoque_antes - qtd;
-  await up(d(database, 'produtos', produtoId), { estoque: estoque_depois });
-  await add(col(database, 'movimentos_estoque'), {
-    produto_id: produtoId,
-    produto_nome: prod.nome,
-    tipo: 'venda',
-    quantidade: qtd,
-    estoque_antes,
-    estoque_depois,
-    observacao: obsExtra || `Venda via fatura`,
-    created_at: T.now(),
-  });
-}
-
-async function registrarMovimentosVenda(items: any[]) {
-  try {
-    const { collection: col, addDoc: add, doc: d, updateDoc: up, Timestamp: T, getDoc: gdc } = await import('firebase/firestore');
-    const { db: database } = await import('@/lib/firebase');
-    const deps = { collection: col, addDoc: add, doc: d, updateDoc: up, Timestamp: T, getDoc: gdc, database };
-    for (const item of items) {
-      if (!item.produto_id) continue;
-      try {
-        const prodSnap = await gdc(d(database, 'produtos', item.produto_id));
-        if (!prodSnap.exists()) continue;
-        const prod = prodSnap.data();
-        const qtd = item.quantidade || 1;
-        if (prod.eh_kit && Array.isArray(prod.kit_itens) && prod.kit_itens.length > 0) {
-          for (const componente of prod.kit_itens) {
-            if (!componente.produto_id) continue;
-            const qtdComponente = qtd * (componente.quantidade || 1);
-            await baixarEstoqueProduto(deps, componente.produto_id, qtdComponente, `Venda via fatura (kit: ${prod.nome})`);
-          }
-        } else {
-          await baixarEstoqueProduto(deps, item.produto_id, qtd);
-        }
-      } catch(e) { console.error('Erro movimento venda:', e); }
-    }
-  } catch(e) { console.error('Erro registrar movimentos:', e); }
 }
 
 export function InvoiceForm() {
@@ -521,7 +475,7 @@ export function InvoiceForm() {
         const data = buildInvoiceData('rascunho');
         const ref = await addDoc(collection(db, 'invoices'), data);
         await criarContaReceber(data, ref.id, numero);
-        await registrarMovimentosVenda(items);
+        await baixarEstoqueFatura(ref.id, items, `Venda via fatura ${numero}`);
       }
       import('@/lib/auditLog').then(({ logActivity }) => logActivity(isEditing ? 'Fatura editada' : 'Fatura criada', `Fatura para cliente: ${cliente?.nome || ''}`, 'fatura')).catch(() => {});
       toast.success('Fatura salva!'); navigate('/invoices');
@@ -578,7 +532,7 @@ export function InvoiceForm() {
         const ref = await addDoc(collection(db, 'invoices'), data);
         invoiceDocId = ref.id;
         await criarContaReceber(data, ref.id, numero);
-        await registrarMovimentosVenda(items);
+        await baixarEstoqueFatura(ref.id, items, `Venda via fatura ${numero}`);
       }
       const invoiceUrl = `${window.location.origin}/invoice/${invoiceDocId}`;
       const dataEnvio = new Date().toLocaleDateString('pt-BR');

@@ -129,8 +129,16 @@ service cloud.firestore {
 
       allow list: if isUserActive() && isEquipe();
 
-      // Criação, Atualização, Deleção: Apenas admin
-      allow create, update, delete: if isAdmin();
+      // Criação e Deleção: Apenas admin
+      allow create, delete: if isAdmin();
+
+      // Atualização: admin pode tudo. Equipe (vendedor) só pode BAIXAR o estoque
+      // na venda (campo estoque diminuindo), sem mexer em mais nada do produto.
+      allow update: if isAdmin() ||
+                      (isUserActive() && isEquipe() &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['estoque', 'updated_at']) &&
+                       request.resource.data.estoque is number &&
+                       request.resource.data.estoque < resource.data.get('estoque', 0));
     }
 
     // ============================================
