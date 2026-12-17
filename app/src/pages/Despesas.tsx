@@ -4,10 +4,11 @@ import { collection, query, where, getDocs, addDoc, deleteDoc, doc, getDoc, upda
 import { db } from '@/lib/firebase';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { toast } from 'sonner';
-import { Plus, Search, Trash2, Calendar, Tag, Loader2, TrendingDown, CheckCircle, Eye, X, Package, FileText, Building2, Upload } from 'lucide-react';
+import { Plus, Search, Trash2, Calendar, Tag, Loader2, TrendingDown, CheckCircle, Eye, X, Package, FileText, Building2, Upload, Download } from 'lucide-react';
 import type { Expense } from '@/types';
 
 import { CATEGORIAS_DESPESA } from '@/lib/despesas';
+import * as XLSX from 'xlsx';
 import { ImportarDespesasModal } from '@/components/ImportarDespesasModal';
 
 export function Despesas() {
@@ -26,15 +27,32 @@ export function Despesas() {
   const [loadingCompra, setLoadingCompra] = useState(false);
   const [markingPago, setMarkingPago] = useState<string | null>(null);
   const [showImport, setShowImport] = useState(false);
+  // Período (datas locais YYYY-MM-DD); padrão: últimos 12 meses
+  const ymdL = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  const hoje = new Date();
+  const [de, setDe] = useState(ymdL(new Date(hoje.getFullYear(), hoje.getMonth()-11, 1)));
+  const [ate, setAte] = useState(ymdL(hoje));
+  const atalhos: [string, () => [Date, Date]][] = [
+    ['Este mês', () => [new Date(hoje.getFullYear(), hoje.getMonth(), 1), hoje]],
+    ['Mês anterior', () => [new Date(hoje.getFullYear(), hoje.getMonth()-1, 1), new Date(hoje.getFullYear(), hoje.getMonth(), 0)]],
+    ['Últimos 3 meses', () => [new Date(hoje.getFullYear(), hoje.getMonth()-2, 1), hoje]],
+    ['Este ano', () => [new Date(hoje.getFullYear(), 0, 1), hoje]],
+    ['Ano passado', () => [new Date(hoje.getFullYear()-1, 0, 1), new Date(hoje.getFullYear()-1, 11, 31)]],
+    ['12 meses', () => [new Date(hoje.getFullYear(), hoje.getMonth()-11, 1), hoje]],
+  ];
 
-  useEffect(() => { fetchDespesas(); }, []);
+  useEffect(() => { fetchDespesas(); }, [de, ate]);
 
   const fetchDespesas = async () => {
     try {
       setLoading(true);
+      if (!de || !ate || de > ate) { setDespesas([]); return; }
+      const [y1,m1,d1] = de.split('-').map(Number), [y2,m2,d2] = ate.split('-').map(Number);
+      const ini = Timestamp.fromDate(new Date(y1, m1-1, d1, 0, 0, 0));
+      const fim = Timestamp.fromDate(new Date(y2, m2-1, d2, 23, 59, 59, 999));
       const q = isAdmin
-        ? query(collection(db,'expenses'), where('data','>=',Timestamp.fromDate(new Date(Date.now()-400*24*60*60*1000))))
-        : query(collection(db,'expenses'), where('vendedor_id','==',user?.uid), where('data','>=',Timestamp.fromDate(new Date(Date.now()-400*24*60*60*1000))));
+        ? query(collection(db,'expenses'), where('data','>=',ini), where('data','<=',fim))
+        : query(collection(db,'expenses'), where('vendedor_id','==',user?.uid), where('data','>=',ini), where('data','<=',fim));
       const snap = await getDocs(q);
       const items = snap.docs.map(d => ({ id:d.id,...d.data() })) as Expense[];
       setDespesas(items.sort((a:any,b:any) => b.data.toMillis()-a.data.toMillis()));
@@ -112,15 +130,22 @@ export function Despesas() {
   });
 
   const total = filtered.reduce((a,d) => a+d.valor, 0);
+  const porCategoria = Object.entries(filtered.reduce((m:Record<string,number>, d) => { m[d.categoria||'Outros'] = (m[d.categoria||'Outros']||0) + (Number(d.valor)||0); return m; }, {})).sort((a,b) => b[1]-a[1]);
+  const exportar = () => {
+    const rows = filtered.map((d:any) => ({ Data: d.data?.toDate ? d.data.toDate().toLocaleDateString('pt-BR') : '', 'Descrição': d.descricao, Categoria: d.categoria, Valor: Number(d.valor)||0, Origem: d.origem || 'manual', Conta: d.conta || '' }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Despesas');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(porCategoria.map(([c,v]) => ({ Categoria: c, Valor: Math.round(v*100)/100 }))), 'Por categoria');
+    XLSX.writeFile(wb, `despesas_${de}_${ate}.xlsx`);
+  };
 
-  if (loading) return <div className="flex items-center justify-center h-96"><div className="w-8 h-8 border-2 border-[#6F2738] border-t-transparent rounded-full animate-spin"/></div>;
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Despesas</h1>
-          <p className="text-gray-500 text-sm">Controle suas despesas (últimos 12 meses)</p>
+          <p className="text-gray-500 text-sm">Controle suas despesas por período</p>
         </div>
         <div className="flex items-center gap-2">
           {isAdmin && (
@@ -177,6 +202,29 @@ export function Despesas() {
         </form>
       )}
 
+      <div className="bg-white rounded-xl border border-gray-200 p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-xs font-semibold text-gray-400 uppercase">Período</span>
+          <input type="date" value={de} onChange={e => setDe(e.target.value)} className="px-3 py-1.5 rounded-lg border border-gray-200 text-sm"/>
+          <span className="text-gray-400">até</span>
+          <input type="date" value={ate} onChange={e => setAte(e.target.value)} className="px-3 py-1.5 rounded-lg border border-gray-200 text-sm"/>
+          {atalhos.map(([l, f]) => {
+            const [a, b] = f(); const ativo = ymdL(a) === de && ymdL(b) === ate;
+            return <button key={l} onClick={() => { setDe(ymdL(a)); setAte(ymdL(b)); }} className={`px-3 py-1 rounded-full border text-xs font-medium ${ativo ? 'bg-[#6F2738] text-white border-[#6F2738]' : 'border-gray-200 text-gray-600 hover:bg-gray-50'}`}>{l}</button>;
+          })}
+          <button onClick={exportar} disabled={!filtered.length} className="ml-auto flex items-center gap-1 px-3 py-1.5 rounded-lg bg-green-600 text-white text-xs font-medium hover:bg-green-700 disabled:opacity-50"><Download className="w-3.5 h-3.5"/> Exportar Excel</button>
+        </div>
+        {porCategoria.length > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {porCategoria.map(([c, v]) => (
+              <button key={c} onClick={() => setCategoriaFilter(categoriaFilter === c ? 'todas' : c)} className={`px-2.5 py-1 rounded-lg text-xs border ${categoriaFilter === c ? 'bg-[#6F2738]/10 border-[#6F2738] text-[#6F2738]' : 'bg-gray-50 border-gray-100 text-gray-600 hover:border-gray-300'}`}>
+                {c}: <b>{formatCurrency(v)}</b>
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
       <div className="flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400"/>
@@ -189,7 +237,9 @@ export function Despesas() {
       </div>
 
       <div className="bg-white rounded-xl border border-gray-200 shadow-sm">
-        {filtered.length === 0 ? (
+        {loading ? (
+          <div className="flex items-center justify-center py-16"><div className="w-8 h-8 border-2 border-[#6F2738] border-t-transparent rounded-full animate-spin"/></div>
+        ) : filtered.length === 0 ? (
           <div className="text-center py-12 text-gray-400 text-sm"><TrendingDown className="w-10 h-10 mx-auto mb-2 opacity-30"/><p>Nenhuma despesa encontrada</p></div>
         ) : (
           <div className="divide-y divide-gray-50">
