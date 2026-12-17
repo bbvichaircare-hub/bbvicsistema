@@ -2,6 +2,7 @@
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { doc, getDoc, addDoc, updateDoc, collection, getDocs, Timestamp, query, where } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
+import { KitEscolhaPicker, ehOfertaEscolha, totalNecessario, composicaoParaItem, textoComposicao } from '@/components/KitEscolhaPicker'
 import { baixarEstoqueFatura } from '@/lib/estoque'
 import { formatCurrency } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
@@ -101,6 +102,7 @@ export function EstimateForm() {
   const [produtoModalQty, setProdutoModalQty] = useState(1);
   const [produtoModalObs, setProdutoModalObs] = useState('');
   const [produtoModalPreco, setProdutoModalPreco] = useState(0);
+  const [produtoModalComp, setProdutoModalComp] = useState<Record<string, number>>({});
 
   const subtotal = items.reduce((a, i) => a + i.subtotal, 0)
   const desconto = descontoTipo === 'valor'
@@ -264,7 +266,7 @@ export function EstimateForm() {
     return terms.every(t => haystack.includes(t));
   });
 
-  const addItem = (produto: Produto, qty = 1, obs = '', precoCustom?: number) => {
+  const addItem = (produto: Produto, qty = 1, obs = '', precoCustom?: number, kitComposicao?: any[]) => {
     const preco = precoCustom !== undefined ? precoCustom : produto.preco_venda;
     setItems([{
       tempId: uuidv4(),
@@ -274,6 +276,7 @@ export function EstimateForm() {
       quantidade: qty,
       preco_unitario: preco,
       subtotal: qty * preco,
+      ...(kitComposicao ? { kit_composicao: kitComposicao } : {}),
     }, ...items])
     setSearchProduto(''); setShowProdutoDropdown(false)
   }
@@ -283,18 +286,30 @@ export function EstimateForm() {
     setProdutoModalQty(1);
     setProdutoModalObs('');
     setProdutoModalPreco(produto.preco_venda);
+    setProdutoModalComp({});
     setShowProdutoDropdown(false);
     setSearchProduto('');
   };
 
   const confirmProdutoModal = () => {
     if (!produtoModal) return;
+    if (ehOfertaEscolha(produtoModal)) {
+      const total = totalNecessario(produtoModal, produtoModalQty);
+      const soma = Object.values(produtoModalComp).reduce((s, v) => s + (v || 0), 0);
+      if (soma !== total) { toast.error(`Escolha ${total} unidade(s) — agora são ${soma}.`); return; }
+      const comp = composicaoParaItem(produtoModal, produtoModalComp);
+      const obs = [textoComposicao(comp), produtoModalObs].filter(Boolean).join(' · ');
+      addItem(produtoModal, produtoModalQty, obs, produtoModalPreco, comp);
+      setProdutoModal(null);
+      return;
+    }
     addItem(produtoModal, produtoModalQty, produtoModalObs, produtoModalPreco);
     setProdutoModal(null);
   };
 
   const updateQty = (tempId: string, qty: number) => {
     if (qty < 1) return
+    if ((items.find(i => i.tempId === tempId) as any)?.kit_composicao) { toast.error('Oferta com escolha do cliente: remova o item e adicione de novo com a nova quantidade.'); return }
     setItems(items.map(i => i.tempId === tempId ? { ...i, quantidade: qty, subtotal: qty * i.preco_unitario } : i))
   }
 
@@ -808,6 +823,10 @@ export function EstimateForm() {
               </div>
               <p className="text-xs text-gray-400 mt-1">Subtotal: <span className="font-semibold text-[#6F2738]">${(produtoModalPreco * produtoModalQty).toFixed(2)}</span></p>
             </div>
+            {ehOfertaEscolha(produtoModal) && (
+              <KitEscolhaPicker produto={produtoModal} qtdOfertas={produtoModalQty} composicao={produtoModalComp} onChange={setProdutoModalComp}
+                produtosEstoque={Object.fromEntries(produtos.map((p: any) => [p.id, Number(p.estoque) || 0]))} />
+            )}
             <div className="mb-5">
               <label className="block text-sm font-medium text-gray-700 mb-1">Observação do item <span className="text-gray-400 font-normal">(aparece na nota)</span></label>
               <input type="text" value={produtoModalObs} onChange={e => setProdutoModalObs(e.target.value)} placeholder="Ex: Tamanho G, cor preta..." className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-gray-900 text-sm focus:outline-none focus:border-[#6F2738]" autoFocus />

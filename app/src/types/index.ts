@@ -200,6 +200,10 @@ export interface Produto {
   estoque_minimo?: number;
   eh_kit?: boolean;
   kit_itens?: { produto_id: string; produto_nome: string; quantidade: number }[];
+  // Kit "cliente escolhe": na venda escolhe-se kit_qtd_total unidades entre kit_opcoes
+  kit_tipo?: 'fixo' | 'escolha';
+  kit_qtd_total?: number;
+  kit_opcoes?: { produto_id: string; produto_nome: string }[];
   unidade?: 'un' | 'kg' | 'g' | 'ml' | 'l' | 'hr' | 'session' | 'pacote';
   categoria?: 'produto' | 'servico' | 'pacote' | string;
   foto_url?: string;
@@ -225,6 +229,8 @@ export interface DocumentItem {
   preco_original?: number;
   desconto?: number;
   subtotal: number;
+  // Oferta "cliente escolhe": o que foi escolhido (total da linha)
+  kit_composicao?: { produto_id: string; produto_nome: string; quantidade: number }[];
   // Comissão aplicada neste item (para controle)
   comissao_percentual?: number;
   comissao_valor?: number;
