@@ -2,9 +2,28 @@ import { addDoc, collection, doc, getDoc, increment, Timestamp, updateDoc } from
 import { db } from './firebase'
 
 /**
+ * Componentes de um item vendido, ou null se o item baixa o próprio produto.
+ * - item.kit_composicao (kit "cliente escolhe"): quantidades já são o total da linha.
+ * - kit fixo: kit_itens × quantidade vendida.
+ * - kit "escolha" sem composição registrada: [] (não baixa nada — não dá para saber o que saiu).
+ */
+export function componentesDoItem(item: any, prod: any): { produto_id: string; quantidade: number }[] | null {
+  if (Array.isArray(item?.kit_composicao) && item.kit_composicao.length > 0) {
+    return item.kit_composicao.filter((c: any) => c?.produto_id && Number(c.quantidade) > 0)
+      .map((c: any) => ({ produto_id: c.produto_id, quantidade: Number(c.quantidade) }))
+  }
+  if (!prod?.eh_kit) return null
+  if (prod.kit_tipo === 'escolha') return []
+  const qtd = Number(item?.quantidade) || 1
+  const comps = Array.isArray(prod.kit_itens) ? prod.kit_itens.filter((k: any) => k?.produto_id) : []
+  if (comps.length === 0) return null
+  return comps.map((k: any) => ({ produto_id: k.produto_id, quantidade: qtd * (Number(k.quantidade) || 1) }))
+}
+
+/**
  * Movimentação de estoque por itens de venda — ÚNICO lugar com essa regra.
  *
- * - Kit (eh_kit + kit_itens): mexe no estoque de cada componente
+ * - Kit (fixo ou "cliente escolhe"): mexe no estoque de cada componente (ver componentesDoItem)
  *   (qtd vendida × qtd do componente), nunca no estoque do próprio kit.
  *   Ex.: "Combo 8 óleos" = 1 componente (Óleo) com quantidade 8.
  * - Produto normal: mexe no próprio estoque.
@@ -44,12 +63,9 @@ export async function movimentarEstoqueItens(
     try {
       const prod = await getProd(item.produto_id)
       if (!prod) continue
-      const comps = prod.eh_kit && Array.isArray(prod.kit_itens) ? prod.kit_itens.filter((k: any) => k?.produto_id) : []
-      if (comps.length > 0) {
-        for (const k of comps) somar(k.produto_id, qtd * (Number(k.quantidade) || 1), `kit: ${prod.nome}`)
-      } else {
-        somar(item.produto_id, qtd)
-      }
+      const comps = componentesDoItem(item, prod)
+      if (comps === null) somar(item.produto_id, qtd)
+      else for (const k of comps) somar(k.produto_id, k.quantidade, `kit: ${prod.nome}`)
     } catch (e) { console.error('Erro ao ler produto p/ estoque:', e); falhas++ }
   }
 

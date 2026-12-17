@@ -26,6 +26,9 @@ interface ProdutoForm {
   comissao_percentual: string
   eh_kit: boolean
   kit_itens: { produto_id: string; produto_nome: string; quantidade: number }[]
+  kit_tipo: 'fixo' | 'escolha'
+  kit_qtd_total: string
+  kit_opcoes: { produto_id: string; produto_nome: string; quantidade: number }[]
 }
 
 interface Movimento {
@@ -40,7 +43,7 @@ interface Movimento {
   created_at: any
 }
 
-const emptyForm: ProdutoForm = { nome:'', categoria:'', preco:'', preco_custo:'', estoque:'0', estoque_minimo:'0', unidade:'un', comissao_percentual:'', eh_kit:false, kit_itens:[] }
+const emptyForm: ProdutoForm = { nome:'', categoria:'', preco:'', preco_custo:'', estoque:'0', estoque_minimo:'0', unidade:'un', comissao_percentual:'', eh_kit:false, kit_itens:[], kit_tipo:'fixo', kit_qtd_total:'', kit_opcoes:[] }
 
 const tipoCls: Record<string, string> = {
   entrada: 'bg-green-100 text-green-700',
@@ -161,6 +164,9 @@ export function EstoqueAvancado() {
       comissao_percentual: String((p as any).comissao_percentual || ''),
       eh_kit: !!(p as any).eh_kit,
       kit_itens: Array.isArray((p as any).kit_itens) ? (p as any).kit_itens : [],
+      kit_tipo: (p as any).kit_tipo === 'escolha' ? 'escolha' : 'fixo',
+      kit_qtd_total: String((p as any).kit_qtd_total || ''),
+      kit_opcoes: Array.isArray((p as any).kit_opcoes) ? (p as any).kit_opcoes.map((o: any) => ({ ...o, quantidade: 1 })) : [],
     });
     setEditingId(p.id!);
     setShowModal(true);
@@ -170,6 +176,7 @@ export function EstoqueAvancado() {
 
   const handleSave = async () => {
     if (!form.nome.trim()) { toast.error('Nome obrigat\u00f3rio'); return; }
+    if (form.eh_kit && form.kit_tipo === 'escolha' && (!(parseInt(form.kit_qtd_total) > 0) || (form.kit_opcoes||[]).filter(k=>k.produto_id).length === 0)) { toast.error('Oferta "cliente escolhe": informe a quantidade total e pelo menos uma opção.'); return; }
     setSaving(true);
     try {
       const custo = parseFloat(form.preco_custo) || 0;
@@ -185,7 +192,10 @@ export function EstoqueAvancado() {
         estoque: novoEstoque,
         estoque_minimo: parseInt(form.estoque_minimo) || 0,
         eh_kit: !!form.eh_kit,
-        kit_itens: form.eh_kit ? (form.kit_itens||[]).filter(k=>k.produto_id) : [],
+        kit_itens: form.eh_kit && form.kit_tipo !== 'escolha' ? (form.kit_itens||[]).filter(k=>k.produto_id) : [],
+        kit_tipo: form.eh_kit ? form.kit_tipo : 'fixo',
+        kit_qtd_total: form.eh_kit && form.kit_tipo === 'escolha' ? (parseInt(form.kit_qtd_total) || 0) : 0,
+        kit_opcoes: form.eh_kit && form.kit_tipo === 'escolha' ? (form.kit_opcoes||[]).filter(k=>k.produto_id).map(k => ({ produto_id: k.produto_id, produto_nome: k.produto_nome })) : [],
         unidade: form.unidade || 'un',
         comissao_percentual: parseFloat(form.comissao_percentual) || 0,
         ativo: true,
@@ -1098,9 +1108,27 @@ export function EstoqueAvancado() {
                 </label>
                 {form.eh_kit && (
                   <div className="mt-3 space-y-2 bg-amber-50 rounded-xl p-3">
-                    <p className="text-xs text-gray-500">Ao vender este kit, o sistema baixa do estoque cada item abaixo (qtd vendida × qtd do item). Ex.: combo de 8 óleos = 1 item "Óleo" com qtd 8.</p>
-                    <KitItensEditor itens={form.kit_itens || []} produtos={produtos} kitId={editingId} nomeKit={form.nome}
-                      onChange={itens => setForm(f => ({ ...f, kit_itens: itens }))} />
+                    <p className="text-xs text-gray-500">Ao vender o kit, o estoque baixa os itens do kit, não o kit. <b>Itens fixos</b>: sempre os mesmos (ex.: combo de 8 óleos = item "Óleo" com qtd 8). <b>Cliente escolhe</b>: na venda você escolhe quais produtos entram.</p>
+                    <div className="flex flex-wrap gap-2">
+                      {([['fixo','Itens fixos'],['escolha','Cliente escolhe']] as const).map(([v,l]) => (
+                        <button key={v} type="button" onClick={() => setForm(f => ({ ...f, kit_tipo: v }))}
+                          className={`px-3 py-1.5 rounded-lg text-sm font-medium border ${form.kit_tipo === v ? 'bg-[#6F2738] text-white border-[#6F2738]' : 'bg-white border-gray-200 text-gray-600'}`}>{l}</button>
+                      ))}
+                    </div>
+                    {form.kit_tipo === 'escolha' ? (<>
+                      <p className="text-xs text-gray-500">Oferta em que o cliente escolhe os produtos. Na venda, você distribui a quantidade total entre as opções abaixo e o estoque baixa exatamente o que foi escolhido.</p>
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm text-gray-700">Quantidade total da oferta</span>
+                        <input type="number" min={1} value={form.kit_qtd_total} onChange={e => setForm(f => ({ ...f, kit_qtd_total: e.target.value }))}
+                          placeholder="ex: 8" className="w-20 px-2 py-1.5 rounded-lg border border-gray-200 text-sm text-center bg-white" />
+                        <span className="text-xs text-gray-400">unidades</span>
+                      </div>
+                      <KitItensEditor semQuantidade itens={form.kit_opcoes || []} produtos={produtos} kitId={editingId} nomeKit={form.nome}
+                        onChange={itens => setForm(f => ({ ...f, kit_opcoes: itens }))} />
+                    </>) : (
+                      <KitItensEditor itens={form.kit_itens || []} produtos={produtos} kitId={editingId} nomeKit={form.nome}
+                        onChange={itens => setForm(f => ({ ...f, kit_itens: itens }))} />
+                    )}
                   </div>
                 )}
               </div>

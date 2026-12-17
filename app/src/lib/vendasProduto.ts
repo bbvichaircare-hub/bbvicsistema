@@ -1,5 +1,6 @@
 import { collection, getDocs, query, Timestamp, where } from 'firebase/firestore'
 import { db } from './firebase'
+import { componentesDoItem } from './estoque'
 
 /**
  * Quantidade vendida por produto nos últimos N meses.
@@ -27,9 +28,9 @@ export async function vendidosPorProduto(produtos: any[], meses: number): Promis
       const qtd = Number(i.quantidade) || 1
       const prod = (i.produto_id && prodById[i.produto_id]) || prodByNome[norm(i.produto_nome || i.descricao || i.nome || '')]
       if (!prod) return
-      const comps = prod.eh_kit && Array.isArray(prod.kit_itens) ? prod.kit_itens.filter((k: any) => k?.produto_id) : []
-      if (comps.length) comps.forEach((k: any) => add(k.produto_id, qtd * (Number(k.quantidade) || 1)))
-      else add(prod.id, qtd)
+      const comps = componentesDoItem(i, prod)
+      if (comps === null) add(prod.id, qtd)
+      else comps.forEach(k => add(k.produto_id, k.quantidade))
     })
   })
   return { vendidos, faturas }
@@ -38,4 +39,6 @@ export async function vendidosPorProduto(produtos: any[], meses: number): Promis
 /** Mínimo para 1 mês = média mensal, arredondada para cima. */
 export const minimoUmMes = (vendidosNoPeriodo: number, meses: number) => vendidosNoPeriodo > 0 ? Math.ceil(vendidosNoPeriodo / meses) : 0
 
-export const ehKitConfigurado = (p: any) => !!(p?.eh_kit && Array.isArray(p.kit_itens) && p.kit_itens.some((k: any) => k?.produto_id))
+export const ehKitConfigurado = (p: any) => !!(p?.eh_kit && (
+  (p.kit_tipo === 'escolha' && Array.isArray(p.kit_opcoes) && p.kit_opcoes.length > 0) ||
+  (Array.isArray(p.kit_itens) && p.kit_itens.some((k: any) => k?.produto_id))))

@@ -6,6 +6,7 @@ import {
   Timestamp, updateDoc, query, where
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { KitEscolhaPicker, ehOfertaEscolha, totalNecessario, composicaoParaItem, textoComposicao } from '@/components/KitEscolhaPicker';
 import { baixarEstoqueFatura } from '@/lib/estoque';
 import { formatCurrency } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -82,6 +83,7 @@ export function InvoiceForm() {
   const [produtoModalQty, setProdutoModalQty] = useState(1);
   const [produtoModalObs, setProdutoModalObs] = useState('');
   const [produtoModalPreco, setProdutoModalPreco] = useState(0);
+  const [produtoModalComp, setProdutoModalComp] = useState<Record<string, number>>({});
 
   const [numero, setNumero] = useState('');
   const [dataEmissao, setDataEmissao] = useState<any>(null);
@@ -312,9 +314,9 @@ export function InvoiceForm() {
     setSubtotal(sub); setDesconto(desc); setTaxa(tx); setTotal(sub - desc + tx + envio);
   };
 
-  const addItem = (produto: Produto, qty = 1, obs = '', precoCustom?: number) => {
+  const addItem = (produto: Produto, qty = 1, obs = '', precoCustom?: number, kitComposicao?: any[]) => {
     const preco = precoCustom !== undefined ? precoCustom : produto.preco_venda;
-    setItems(prev => [{ tempId: uuidv4(), produto_id: produto.id!, produto_nome: produto.nome, descricao: obs || produto.descricao || '', quantidade: qty, preco_unitario: preco, preco_original: produto.preco_venda, desconto: 0, subtotal: qty * preco }, ...prev]);
+    setItems(prev => [{ tempId: uuidv4(), produto_id: produto.id!, produto_nome: produto.nome, descricao: obs || produto.descricao || '', quantidade: qty, preco_unitario: preco, preco_original: produto.preco_venda, desconto: 0, subtotal: qty * preco, ...(kitComposicao ? { kit_composicao: kitComposicao } : {}) }, ...prev]);
     setSearchProduto(''); setShowProdutoDropdown(false);
   };
 
@@ -323,18 +325,29 @@ export function InvoiceForm() {
     setProdutoModalQty(1);
     setProdutoModalObs('');
     setProdutoModalPreco(produto.preco_venda);
+    setProdutoModalComp({});
     setShowProdutoDropdown(false);
     setSearchProduto('');
   };
 
   const confirmProdutoModal = () => {
     if (!produtoModal) return;
+    if (ehOfertaEscolha(produtoModal)) {
+      const total = totalNecessario(produtoModal, produtoModalQty);
+      const soma = Object.values(produtoModalComp).reduce((s, v) => s + (v || 0), 0);
+      if (soma !== total) { toast.error(`Escolha ${total} unidade(s) — agora são ${soma}.`); return; }
+      const comp = composicaoParaItem(produtoModal, produtoModalComp);
+      const obs = [textoComposicao(comp), produtoModalObs].filter(Boolean).join(' · ');
+      addItem(produtoModal, produtoModalQty, obs, produtoModalPreco, comp);
+      setProdutoModal(null);
+      return;
+    }
     addItem(produtoModal, produtoModalQty, produtoModalObs, produtoModalPreco);
     setProdutoModal(null);
   };
 
   const removeItem = (tempId: string) => setItems(items.filter(i => i.tempId !== tempId));
-  const updateQty = (tempId: string, qty: number) => { if (qty < 1) return; setItems(items.map(i => i.tempId === tempId ? { ...i, quantidade: qty, subtotal: qty * i.preco_unitario } : i)); };
+  const updateQty = (tempId: string, qty: number) => { if (qty < 1) return; if ((items.find(i => i.tempId === tempId) as any)?.kit_composicao) { toast.error('Oferta com escolha do cliente: remova o item e adicione de novo com a nova quantidade.'); return; } setItems(items.map(i => i.tempId === tempId ? { ...i, quantidade: qty, subtotal: qty * i.preco_unitario } : i)); };
   const updatePrice = (tempId: string, price: number) => { if (price < 0) return; setItems(items.map(i => i.tempId === tempId ? { ...i, preco_unitario: price, subtotal: i.quantidade * price } : i)); };
 
   const [markupAtual, setMarkupAtual] = useState(0); // % de markup já aplicado
@@ -1258,6 +1271,10 @@ export function InvoiceForm() {
               </div>
               <p className="text-xs text-gray-400 mt-1">Subtotal: <span className="font-semibold text-[#6F2738]">{formatCurrency(produtoModalPreco * produtoModalQty)}</span></p>
             </div>
+            {ehOfertaEscolha(produtoModal) && (
+              <KitEscolhaPicker produto={produtoModal} qtdOfertas={produtoModalQty} composicao={produtoModalComp} onChange={setProdutoModalComp}
+                produtosEstoque={Object.fromEntries(produtos.map((p: any) => [p.id, Number(p.estoque) || 0]))} />
+            )}
             <div className="mb-5">
               <label className="block text-sm font-medium text-gray-700 mb-1">Observação do item <span className="text-gray-400 font-normal">(aparece na nota)</span></label>
               <input type="text" value={produtoModalObs} onChange={e => setProdutoModalObs(e.target.value)} placeholder="Ex: Tamanho G, cor preta..." className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-gray-900 text-sm focus:outline-none focus:border-[#6F2738]" autoFocus />
