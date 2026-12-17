@@ -162,6 +162,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error('Email ou senha incorretos');
       } else if (error.code === 'auth/user-not-found') {
         throw new Error('Usuário não encontrado');
+      } else if (error.code === 'auth/too-many-requests') {
+        throw new Error('Muitas tentativas. Aguarde alguns minutos ou use "Esqueci minha senha".');
+      } else if (error.code === 'auth/user-disabled') {
+        throw new Error('Conta desativada. Contate o administrador.');
+      } else if (error.code === 'resource-exhausted' || /quota/i.test(error.message || '')) {
+        try { await signOut(auth); } catch { /* ignora */ }
+        throw new Error('O sistema atingiu o limite diário de uso do banco de dados. Tente novamente mais tarde.');
+      } else if (error.code === 'unavailable' || error.code === 'auth/network-request-failed') {
+        throw new Error('Sem conexão com o servidor. Verifique a internet e tente de novo.');
       }
       throw new Error(error.message || 'Erro ao fazer login');
     }
