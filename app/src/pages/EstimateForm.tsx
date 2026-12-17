@@ -4,7 +4,7 @@ import { doc, getDoc, addDoc, updateDoc, collection, Timestamp, query, where } f
 import { db } from '@/lib/firebase'
 import { obterLista } from '@/lib/liveCollection'
 import { KitEscolhaPicker, ehOfertaEscolha, totalNecessario, composicaoParaItem, textoComposicao } from '@/components/KitEscolhaPicker'
-import { baixarEstoqueFatura } from '@/lib/estoque'
+import { baixarEstoqueFatura, faltasDeEstoque, mensagemFaltas } from '@/lib/estoque'
 import { formatCurrency } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
 import { toast } from 'sonner'
@@ -480,6 +480,10 @@ export function EstimateForm() {
   const handleConvertToInvoice = async () => {
     if (!cliente) { toast.error('Salve o orçamento primeiro'); return }
     if (items.length === 0) { toast.error('Adicione pelo menos um item'); return }
+    try {
+      const faltas = await faltasDeEstoque(items)
+      if (faltas.length > 0) { toast.error(mensagemFaltas(faltas), { duration: 12000, style: { whiteSpace: 'pre-line' } }); return }
+    } catch (e) { console.error(e); toast.error('Não foi possível conferir o estoque. Tente de novo.'); return }
     if (!confirm(`Converter orçamento ${numero} em fatura?`)) return
     setSaving(true)
     try {
