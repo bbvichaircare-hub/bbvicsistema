@@ -4,10 +4,11 @@ import { collection, query, where, getDocs, addDoc, deleteDoc, doc, getDoc, upda
 import { db } from '@/lib/firebase';
 import { formatCurrency, formatDate } from '@/lib/utils';
 import { toast } from 'sonner';
-import { Plus, Search, Trash2, Calendar, Tag, Loader2, TrendingDown, CheckCircle, Eye, X, Package, FileText, Building2 } from 'lucide-react';
+import { Plus, Search, Trash2, Calendar, Tag, Loader2, TrendingDown, CheckCircle, Eye, X, Package, FileText, Building2, Upload } from 'lucide-react';
 import type { Expense } from '@/types';
 
-const CATEGORIAS_DESPESA = ['Comissão','Produtos','Equipamentos','Aluguel','Utilities','Marketing','Transporte','Outros'];
+import { CATEGORIAS_DESPESA } from '@/lib/despesas';
+import { ImportarDespesasModal } from '@/components/ImportarDespesasModal';
 
 export function Despesas() {
   const { user, isAdmin } = useAuth();
@@ -24,6 +25,7 @@ export function Despesas() {
   const [compraModal, setCompraModal] = useState<any | null>(null);
   const [loadingCompra, setLoadingCompra] = useState(false);
   const [markingPago, setMarkingPago] = useState<string | null>(null);
+  const [showImport, setShowImport] = useState(false);
 
   useEffect(() => { fetchDespesas(); }, []);
 
@@ -31,8 +33,8 @@ export function Despesas() {
     try {
       setLoading(true);
       const q = isAdmin
-        ? query(collection(db,'expenses'), where('data','>=',Timestamp.fromDate(new Date(Date.now()-90*24*60*60*1000))))
-        : query(collection(db,'expenses'), where('vendedor_id','==',user?.uid), where('data','>=',Timestamp.fromDate(new Date(Date.now()-90*24*60*60*1000))));
+        ? query(collection(db,'expenses'), where('data','>=',Timestamp.fromDate(new Date(Date.now()-400*24*60*60*1000))))
+        : query(collection(db,'expenses'), where('vendedor_id','==',user?.uid), where('data','>=',Timestamp.fromDate(new Date(Date.now()-400*24*60*60*1000))));
       const snap = await getDocs(q);
       const items = snap.docs.map(d => ({ id:d.id,...d.data() })) as Expense[];
       setDespesas(items.sort((a:any,b:any) => b.data.toMillis()-a.data.toMillis()));
@@ -118,12 +120,20 @@ export function Despesas() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">Despesas</h1>
-          <p className="text-gray-500 text-sm">Controle suas despesas (últimos 90 dias)</p>
+          <p className="text-gray-500 text-sm">Controle suas despesas (últimos 12 meses)</p>
         </div>
-        <button onClick={() => setShowForm(!showForm)} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#6F2738] text-white hover:bg-[#4A1A26] text-sm font-medium">
-          <Plus className="w-4 h-4"/> {showForm ? 'Cancelar' : 'Nova Despesa'}
-        </button>
+        <div className="flex items-center gap-2">
+          {isAdmin && (
+            <button onClick={() => setShowImport(true)} className="flex items-center gap-2 px-4 py-2 rounded-xl border border-[#6F2738]/50 text-[#6F2738] hover:bg-[#6F2738]/5 text-sm font-medium">
+              <Upload className="w-4 h-4"/> Importar Excel
+            </button>
+          )}
+          <button onClick={() => setShowForm(!showForm)} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#6F2738] text-white hover:bg-[#4A1A26] text-sm font-medium">
+            <Plus className="w-4 h-4"/> {showForm ? 'Cancelar' : 'Nova Despesa'}
+          </button>
+        </div>
       </div>
+      {showImport && <ImportarDespesasModal onClose={() => setShowImport(false)} onSaved={fetchDespesas} />}
 
       <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
         <div className="flex items-center gap-3">
