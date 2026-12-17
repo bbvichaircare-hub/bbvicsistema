@@ -4,6 +4,12 @@ name: Auditoria de faturas (somente leitura)
 # So roda quando acionado manualmente (aba Actions > Run workflow).
 on:
   workflow_dispatch:
+    inputs:
+      tarefa:
+        description: 'O que verificar'
+        type: choice
+        options: [faturas, acessos-equipe]
+        default: faturas
 
 jobs:
   auditoria:
@@ -19,9 +25,9 @@ jobs:
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
       - name: Rodar auditoria
         run: |
-          mkdir -p /tmp/aud && cp scripts/auditoria-faturas.mjs /tmp/aud/ && cd /tmp/aud
+          mkdir -p /tmp/aud && cp scripts/auditoria-faturas.mjs scripts/acessos-equipe.mjs /tmp/aud/ && cd /tmp/aud
           npm init -y >/dev/null && npm install --no-audit --no-fund firebase-admin@12.7.0 >/dev/null
-          node auditoria-faturas.mjs
+          if [ "${{ inputs.tarefa }}" = "acessos-equipe" ]; then node acessos-equipe.mjs; else node auditoria-faturas.mjs; fi
       - name: Apagar credencial
         if: always()
         run: rm -f "$RUNNER_TEMP/sa.json"

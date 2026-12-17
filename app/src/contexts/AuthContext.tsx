@@ -264,8 +264,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     try {
+      // O Firestore recusa campos "undefined" (ex.: permissoes ao voltar para Vendedor): grava null
+      const limpo = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v === undefined ? null : v]));
       await updateDoc(doc(db, 'users', uid), {
-        ...data,
+        ...limpo,
         updated_at: Timestamp.now()
       });
       toast.success('Vendedor atualizado com sucesso!');
