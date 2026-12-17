@@ -1,7 +1,7 @@
 ﻿import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
-import { collection, query, getDocs, where } from 'firebase/firestore'
+import { collection, query, getDocs, where, doc, updateDoc, deleteField } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
 import { toast } from 'sonner'
 import {
@@ -197,10 +197,8 @@ export function Vendedores() {
     role: 'vendedor', permissoes: [], ver_todos_clientes: false
   })
   const [showPwd, setShowPwd] = useState(false)
-  const [showPwdCard, setShowPwdCard] = useState<Record<string, boolean>>({})
-  const [newPassword, setNewPassword] = useState('')
-  const [showNewPwd, setShowNewPwd] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [comSenhaGuardada, setComSenhaGuardada] = useState<string[]>([])
 
   useEffect(() => {
     if (!isAdmin) { navigate('/'); return }
@@ -212,17 +210,19 @@ export function Vendedores() {
       setLoading(true)
       // Fetch all non-admin users
       const snap = await getDocs(query(collection(db, 'users')))
+      setComSenhaGuardada(snap.docs.filter(d => d.data().senha_configurada !== undefined).map(d => d.id))
       const lista = snap.docs
         .map(d => ({ ...d.data(), uid: d.id } as User))
         .filter(u => u.role !== 'admin')
       setVendedores(lista)
 
       const statsMap: Record<string, VendedorStats> = {}
+      // lê faturas e comissões uma vez só (antes lia tudo de novo para cada vendedor)
+      const [fatSnap, comSnap] = await Promise.all([
+        getDocs(query(collection(db, 'invoices'))),
+        getDocs(query(collection(db, 'comissoes'))),
+      ])
       await Promise.all(lista.map(async v => {
-        const [fatSnap, comSnap] = await Promise.all([
-          getDocs(query(collection(db, 'invoices'))),
-          getDocs(query(collection(db, 'comissoes'))),
-        ])
         // filter in memory to avoid index issues
         const fatDocs = fatSnap.docs.filter(d => d.data().vendedor_id === v.uid)
         const comDocs = comSnap.docs.filter(d => d.data().vendedor_id === v.uid)
@@ -360,8 +360,25 @@ export function Vendedores() {
 
   if (loading) return <div className="flex items-center justify-center h-96"><div className="w-8 h-8 border-2 border-[#6F2738] border-t-transparent rounded-full animate-spin" /></div>
 
+  const apagarSenhasGuardadas = async () => {
+    if (!window.confirm(`Apagar as senhas guardadas em texto de ${comSenhaGuardada.length} cadastro(s)?\n\nIsso NÃO muda a senha de login de ninguém; só remove a anotação insegura.`)) return
+    try {
+      await Promise.all(comSenhaGuardada.map(uid => updateDoc(doc(db, 'users', uid), { senha_configurada: deleteField() })))
+      toast.success('Senhas guardadas removidas.')
+      setComSenhaGuardada([])
+    } catch (e) { console.error(e); toast.error('Erro ao remover. Tente de novo.') }
+  }
+
   return (
     <div className="space-y-6">
+      {comSenhaGuardada.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+          <p className="flex-1 text-sm text-amber-800">
+            <b>{comSenhaGuardada.length} cadastro(s)</b> têm senha anotada em texto aberto (versão antiga da tela). Essa anotação não é a senha de login e é um risco de segurança.
+          </p>
+          <button onClick={apagarSenhasGuardadas} className="px-4 py-2 rounded-xl bg-amber-600 text-white text-sm font-medium hover:bg-amber-700">Apagar anotações</button>
+        </div>
+      )}
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
@@ -436,28 +453,6 @@ export function Vendedores() {
                       <Sliders className="w-3.5 h-3.5 flex-shrink-0" />
                       <span>{v.permissoes.length} permissão(ões) ativas</span>
                     </div>
-                  )}
-                </div>
-
-                {/* Senha configurada */}
-                <div className="mb-3 bg-gray-50 rounded-xl p-2.5 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <Key className="w-3.5 h-3.5 text-gray-400 flex-shrink-0" />
-                    <span className="text-xs text-gray-500 flex-shrink-0">Senha:</span>
-                    <span className="text-xs font-mono font-semibold text-gray-800 truncate">
-                      {showPwdCard[v.uid]
-                        ? ((v as any).senha_configurada || '(não definida)')
-                        : ((v as any).senha_configurada ? '••••••••' : '(não definida)')}
-                    </span>
-                  </div>
-                  {(v as any).senha_configurada && (
-                    <button
-                      onClick={() => setShowPwdCard(prev => ({ ...prev, [v.uid]: !prev[v.uid] }))}
-                      className="p-1 rounded-lg hover:bg-gray-200 text-gray-400 flex-shrink-0"
-                      title={showPwdCard[v.uid] ? 'Ocultar senha' : 'Ver senha'}
-                    >
-                      {showPwdCard[v.uid] ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                    </button>
                   )}
                 </div>
 
@@ -846,82 +841,30 @@ export function Vendedores() {
 
       {/* ── MODAL: ALTERAR SENHA ── */}
       {passwordUser && (
-        <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => { setPasswordUser(null); setNewPassword(''); setShowNewPwd(false) }}>
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={() => { setPasswordUser(null) }}>
           <div className="bg-white w-full sm:max-w-md sm:rounded-2xl rounded-t-2xl shadow-2xl" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
               <div>
                 <div className="flex items-center gap-2"><Key className="w-5 h-5 text-[#6F2738]" /><h2 className="text-lg font-bold text-gray-900">Gerenciar Senha</h2></div>
                 <p className="text-xs text-gray-400 mt-0.5">{passwordUser.nome} · {passwordUser.email}</p>
               </div>
-              <button onClick={() => { setPasswordUser(null); setNewPassword(''); setShowNewPwd(false) }} className="p-2 rounded-xl hover:bg-gray-100 text-gray-400"><X className="w-5 h-5" /></button>
+              <button onClick={() => { setPasswordUser(null) }} className="p-2 rounded-xl hover:bg-gray-100 text-gray-400"><X className="w-5 h-5" /></button>
             </div>
             <div className="px-5 py-4 space-y-4">
-              {/* Senha atual salva */}
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Senha atual registrada</label>
-                <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-xl px-3 py-2.5">
-                  <Key className="w-4 h-4 text-gray-400 flex-shrink-0" />
-                  <span className="flex-1 text-sm font-mono font-medium text-gray-800">
-                    {showPwdCard[passwordUser.uid]
-                      ? ((passwordUser as any).senha_configurada || '(não definida)')
-                      : ((passwordUser as any).senha_configurada ? '••••••••' : '(não definida)')}
-                  </span>
-                  {(passwordUser as any).senha_configurada && (
-                    <button onClick={() => setShowPwdCard(p => ({ ...p, [passwordUser.uid]: !p[passwordUser.uid] }))} className="p-1 text-gray-400 hover:text-gray-700">
-                      {showPwdCard[passwordUser.uid] ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Nova senha */}
-              <div>
-                <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1.5">Definir nova senha</label>
-                <div className="relative">
-                  <input
-                    type={showNewPwd ? 'text' : 'password'}
-                    value={newPassword}
-                    onChange={e => setNewPassword(e.target.value)}
-                    placeholder="Digite a nova senha..."
-                    className="w-full pl-3 pr-10 py-2.5 rounded-xl border border-gray-200 text-sm focus:outline-none focus:border-[#6F2738]"
-                  />
-                  <button type="button" onClick={() => setShowNewPwd(v => !v)} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700">
-                    {showNewPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                </div>
-                <p className="text-xs text-gray-400 mt-1">Mínimo 6 caracteres. Salva no sistema para sua consulta.</p>
-              </div>
-
-              <div className="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs text-blue-700">
-                <p>Após salvar, envie a senha para o vendedor via WhatsApp. Para ele trocar a senha, clique em <strong>"Enviar Email de Redefinição"</strong>.</p>
+              <div className="text-sm text-gray-700 space-y-2">
+                <p>A senha de login não fica guardada no sistema. Para trocar:</p>
+                <ul className="list-disc pl-5 space-y-1 text-gray-600">
+                  <li><b>{passwordUser.nome}</b> entra no sistema e troca em <b>Meu Perfil → Alterar minha senha</b>; ou</li>
+                  <li>clique em <b>Enviar email de redefinição</b>: chega um link no email dele(a) para criar uma senha nova.</li>
+                </ul>
               </div>
             </div>
             <div className="px-5 py-4 border-t border-gray-100 space-y-2">
-              {newPassword.length >= 6 && (
-                <button
-                  onClick={async () => {
-                    setSaving(true)
-                    try {
-                      await atualizarVendedor(passwordUser.uid, { senha_configurada: newPassword } as any)
-                      setPasswordUser(prev => prev ? { ...prev, senha_configurada: newPassword } as any : prev)
-                      setShowPwdCard(p => ({ ...p, [passwordUser.uid]: false }))
-                      toast.success('Senha salva no sistema!')
-                      setNewPassword('')
-                    } catch { toast.error('Erro ao salvar senha') }
-                    finally { setSaving(false) }
-                  }}
-                  disabled={saving}
-                  className="w-full py-3 rounded-xl bg-[#6F2738] text-white text-sm font-bold disabled:opacity-50 flex items-center justify-center gap-2"
-                >
-                  {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Key className="w-4 h-4" />}
-                  {saving ? 'Salvando...' : 'Salvar Nova Senha'}
-                </button>
-              )}
               <div className="flex gap-2">
-                <button onClick={() => { setPasswordUser(null); setNewPassword(''); setShowNewPwd(false) }} className="flex-1 py-3 rounded-xl border border-gray-200 text-gray-600 text-sm">Fechar</button>
+                <button onClick={() => { setPasswordUser(null) }} className="flex-1 py-3 rounded-xl border border-gray-200 text-gray-600 text-sm">Fechar</button>
                 <button onClick={handleResetPassword} disabled={saving} className="flex-1 py-3 rounded-xl bg-blue-600 text-white text-sm font-bold disabled:opacity-50 flex items-center justify-center gap-2">
                   {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
-                  {saving ? 'Enviando...' : 'Email Reset'}
+                  {saving ? 'Enviando...' : 'Enviar email de redefinição'}
                 </button>
               </div>
             </div>
