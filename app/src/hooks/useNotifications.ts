@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { collection, query, onSnapshot, orderBy, updateDoc, doc, writeBatch } from 'firebase/firestore';
+import { collection, query, onSnapshot, orderBy, updateDoc, doc, writeBatch, where, limit } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -22,12 +22,16 @@ export function useNotifications() {
   useEffect(() => {
     if (!user?.uid) return;
 
-    // Para admin: busca todas. Para vendedor: busca todas e filtra client-side
-    // (evita erro de índice composto no Firebase)
-    const q = query(collection(db, 'notificacoes'), orderBy('created_at', 'desc'));
+    // Economia de leituras: só as 30 mais recentes (antes lia TODAS as notificações a cada tela aberta).
+    // Vendedor: só as dele (é o que as regras do banco permitem ler).
+    const q = isAdmin
+      ? query(collection(db, 'notificacoes'), orderBy('created_at', 'desc'), limit(30))
+      : query(collection(db, 'notificacoes'), where('usuario_id', '==', user.uid), limit(30));
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
       let data = snapshot.docs.map(d => ({ id: d.id, ...d.data() })) as Notificacao[];
+      const ms = (v: any) => (v?.toMillis ? v.toMillis() : v?.seconds ? v.seconds * 1000 : new Date(v || 0).getTime()) || 0;
+      data.sort((a, b) => ms(b.created_at) - ms(a.created_at));
 
       if (!isAdmin) {
         // Mostra notificações destinadas ao vendedor OU sem usuario_id (globais)
