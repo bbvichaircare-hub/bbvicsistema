@@ -16,8 +16,9 @@ const SINONIMOS: Record<string, string> = {
   VITAMINS: 'VITAMIN', VITAMINA: 'VITAMIN', VITAMINAS: 'VITAMIN',
   QUERATINA: 'KERATIN', KERATINA: 'KERATIN',
   ACAI: 'ACAI', CACAU: 'CACAU',
+  COLORACAO: 'COLOR', COLORACOES: 'COLOR', TINTA: 'COLOR', TINTURA: 'COLOR', COR: 'COLOR',
 }
-const IGNORAR = new Set(['E', 'DE', 'DO', 'DA', 'DOS', 'DAS', 'COM', 'C', 'NEW', 'PACKING', 'MIRRA', 'PROFESSIONAL', 'MVC', 'MAISON', 'VISAGE', 'THE', 'AND', 'IN', 'COLOR'])
+const IGNORAR = new Set(['E', 'DE', 'DO', 'DA', 'DOS', 'DAS', 'COM', 'C', 'NEW', 'PACKING', 'MIRRA', 'PROFESSIONAL', 'MVC', 'MAISON', 'VISAGE', 'THE', 'AND', 'IN'])
 
 const semAcento = (s: string) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 
@@ -33,24 +34,32 @@ function normalizarTamanhos(s: string): string {
     })
 }
 
-export function tokens(nome: string): { palavras: Set<string>; tamanho: string | null } {
+export function tokens(nome: string): { palavras: Set<string>; tamanho: string | null; tom: string | null } {
   let s = semAcento(nome).toUpperCase()
   s = s.replace(/LEAVE[\s-]*IN/g, 'LEAVEIN')
   s = normalizarTamanhos(s)
+  // Tom de coloração: "5.62", "7,0", ".00" → token TOM5_62 (precisa bater dos dois lados)
+  let tom: string | null = null
+  s = s.replace(/(^|[^0-9A-Z])(\d{0,2})[.,](\d{1,3})(?![0-9]*(ML|G|OZ)\b)/g, (_m, pre, a, b) => {
+    const t = `TOM${a || '0'}_${b}`
+    if (!tom) tom = t
+    return `${pre} `
+  })
   s = s.replace(/[^A-Z0-9]+/g, ' ')
   let tamanho: string | null = null
   const palavras = new Set<string>()
   s.split(/\s+/).filter(Boolean).forEach(w => {
     if (/^\d+(ML|G|OZ)$/.test(w)) { tamanho = tamanho || w; return }
     const t = SINONIMOS[w] || w
-    if (!IGNORAR.has(t) && !/^\d+$/.test(t)) palavras.add(t)
+    if (!IGNORAR.has(t)) palavras.add(t)
   })
-  return { palavras, tamanho }
+  return { palavras, tamanho, tom }
 }
 
 /** 0 a 1. Tamanhos diferentes → 0. */
 export function similaridade(a: ReturnType<typeof tokens>, b: ReturnType<typeof tokens>): number {
   if (a.tamanho && b.tamanho && a.tamanho !== b.tamanho) return 0
+  if (a.tom !== b.tom && (a.tom || b.tom)) return 0
   if (a.palavras.size === 0 || b.palavras.size === 0) return 0
   let inter = 0
   a.palavras.forEach(w => { if (b.palavras.has(w)) inter++ })
