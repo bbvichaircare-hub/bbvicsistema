@@ -8,7 +8,7 @@ on:
       tarefa:
         description: 'O que verificar'
         type: choice
-        options: [faturas, acessos-equipe, velocidade]
+        options: [faturas, acessos-equipe, velocidade, estoque]
         default: faturas
 
 jobs:
@@ -25,9 +25,9 @@ jobs:
           echo "GOOGLE_APPLICATION_CREDENTIALS=$RUNNER_TEMP/sa.json" >> "$GITHUB_ENV"
       - name: Rodar auditoria
         run: |
-          mkdir -p /tmp/aud && cp scripts/auditoria-faturas.mjs scripts/acessos-equipe.mjs scripts/checar-velocidade.mjs /tmp/aud/ && cd /tmp/aud
+          mkdir -p /tmp/aud && cp scripts/auditoria-faturas.mjs scripts/acessos-equipe.mjs scripts/checar-velocidade.mjs scripts/estoque-zerado.mjs /tmp/aud/ && cd /tmp/aud
           npm init -y >/dev/null && npm install --no-audit --no-fund firebase-admin@12.7.0 >/dev/null
-          if [ "${{ inputs.tarefa }}" = "acessos-equipe" ]; then node acessos-equipe.mjs; elif [ "${{ inputs.tarefa }}" = "velocidade" ]; then node checar-velocidade.mjs; else node auditoria-faturas.mjs; fi
+          if [ "${{ inputs.tarefa }}" = "acessos-equipe" ]; then node acessos-equipe.mjs; elif [ "${{ inputs.tarefa }}" = "velocidade" ]; then node checar-velocidade.mjs; elif [ "${{ inputs.tarefa }}" = "estoque" ]; then node estoque-zerado.mjs; else node auditoria-faturas.mjs; fi
       - name: Apagar credencial
         if: always()
         run: rm -f "$RUNNER_TEMP/sa.json"
