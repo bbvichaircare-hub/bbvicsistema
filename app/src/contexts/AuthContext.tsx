@@ -346,9 +346,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const temPermissao = (p: Permissao): boolean => {
     if (!user) return false
     if (user.role === 'admin') return true
-    if (user.permissoes) return user.permissoes.includes(p)
-    // default vendedor permissions
-    return ['dashboard', 'clientes', 'faturas', 'orcamentos', 'agenda'].includes(p)
+    // "Personalizado": só o que foi marcado no cadastro
+    if (user.role === 'personalizado') return (user.permissoes || []).includes(p)
+    // Vendedor: o que já aparecia no menu de vendedor
+    return ['dashboard', 'clientes', 'faturas', 'orcamentos', 'agenda', 'crm', 'projetos', 'quilometragem'].includes(p)
   }
 
   // ----------------------------------------

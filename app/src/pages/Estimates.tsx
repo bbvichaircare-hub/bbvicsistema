@@ -329,13 +329,13 @@ export function Estimates() {
                 >
                   <MessageCircle className="w-5 h-5"/>
                 </button>
-                <button
+                {isAdmin && (<button
                   onClick={e => { e.stopPropagation(); setDeleteConfirm({ id: estimate.id!, numero: estimate.numero, cliente: estimate.cliente_nome }) }}
                   className="p-2 rounded-lg hover:bg-red-50 text-red-400"
                   title="Excluir orçamento"
                 >
                   <Trash2 className="w-5 h-5"/>
-                </button>
+                </button>)}
 
               </div>
 

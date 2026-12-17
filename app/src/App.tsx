@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom"
 import { lazy, Suspense } from "react"
 import type { ReactNode } from "react"
 import { AuthProvider, useAuth } from "@/contexts/AuthContext"
+import type { Permissao } from '@/types'
 import { Toaster } from "sonner"
 import { Layout } from "@/components/layout/Layout"
 
@@ -81,6 +82,16 @@ function RequireAdmin({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
+/** Tipo "Personalizado": só abre as telas marcadas no cadastro. Admin e vendedor seguem como antes. */
+const ORDEM_INICIO: [Permissao, string][] = [['dashboard', '/'], ['faturas', '/invoices'], ['orcamentos', '/estimates'], ['clientes', '/clientes'], ['agenda', '/agenda'], ['crm', '/crm']]
+function RequirePerm({ p, children }: { p: Permissao; children: ReactNode }) {
+  const { user, temPermissao, loading } = useAuth()
+  if (loading) return <LoadingScreen />
+  if (!user || user.role !== 'personalizado' || temPermissao(p)) return <>{children}</>
+  const destino = ORDEM_INICIO.find(([q]) => temPermissao(q))?.[1]
+  return <Navigate to={destino && destino !== '/' ? destino : '/sem-acesso'} replace />
+}
+
 function SemAcesso() {
   return (
     <div className="min-h-[60vh] flex items-center justify-center">
@@ -115,73 +126,73 @@ function App() {
           {/* PROTECTED */}
           <Route element={<PrivateRoute><Layout /></PrivateRoute>}>
 
-            <Route path="/" element={<Dashboard />} />
+            <Route path="/" element={<RequirePerm p="dashboard"><Dashboard /></RequirePerm>} />
 
             {/* Clients */}
-            <Route path="/clientes" element={<Clientes />} />
-            <Route path="/clientes/novo" element={<ClienteForm />} />
-            <Route path="/clientes/:id" element={<ClienteDetail />} />
-            <Route path="/clientes/:id/editar" element={<ClienteForm />} />
+            <Route path="/clientes" element={<RequirePerm p="clientes"><Clientes /></RequirePerm>} />
+            <Route path="/clientes/novo" element={<RequirePerm p="clientes"><ClienteForm /></RequirePerm>} />
+            <Route path="/clientes/:id" element={<RequirePerm p="clientes"><ClienteDetail /></RequirePerm>} />
+            <Route path="/clientes/:id/editar" element={<RequirePerm p="clientes"><ClienteForm /></RequirePerm>} />
 
             {/* Products */}
-            <Route path="/produtos" element={<Produtos />} />
-            <Route path="/produtos/novo" element={<ProdutoForm />} />
-            <Route path="/produtos/:id/editar" element={<ProdutoForm />} />
-            <Route path="/estoque" element={<EstoqueAvancado />} />
+            <Route path="/produtos" element={<RequireAdmin><Produtos /></RequireAdmin>} />
+            <Route path="/produtos/novo" element={<RequireAdmin><ProdutoForm /></RequireAdmin>} />
+            <Route path="/produtos/:id/editar" element={<RequireAdmin><ProdutoForm /></RequireAdmin>} />
+            <Route path="/estoque" element={<RequireAdmin><EstoqueAvancado /></RequireAdmin>} />
 
             {/* Invoices */}
-            <Route path="/invoices" element={<Invoices />} />
-            <Route path="/invoices/novo" element={<InvoiceForm />} />
-            <Route path="/invoices/:id/editar" element={<InvoiceForm />} />
+            <Route path="/invoices" element={<RequirePerm p="faturas"><Invoices /></RequirePerm>} />
+            <Route path="/invoices/novo" element={<RequirePerm p="faturas"><InvoiceForm /></RequirePerm>} />
+            <Route path="/invoices/:id/editar" element={<RequirePerm p="faturas"><InvoiceForm /></RequirePerm>} />
 
             {/* Faturas Recorrentes */}
-            <Route path="/faturas-recorrentes" element={<FaturasRecorrentes />} />
-            <Route path="/faturas-recorrentes/novo" element={<FaturaRecorrenteForm />} />
-            <Route path="/faturas-recorrentes/:id/editar" element={<FaturaRecorrenteForm />} />
+            <Route path="/faturas-recorrentes" element={<RequirePerm p="faturas"><FaturasRecorrentes /></RequirePerm>} />
+            <Route path="/faturas-recorrentes/novo" element={<RequirePerm p="faturas"><FaturaRecorrenteForm /></RequirePerm>} />
+            <Route path="/faturas-recorrentes/:id/editar" element={<RequirePerm p="faturas"><FaturaRecorrenteForm /></RequirePerm>} />
 
             {/* Agenda */}
-            <Route path="/agenda" element={<Agenda />} />
+            <Route path="/agenda" element={<RequirePerm p="agenda"><Agenda /></RequirePerm>} />
 
             {/* CRM - Visitas a Salões */}
-            <Route path="/crm" element={<Crm />} />
+            <Route path="/crm" element={<RequirePerm p="crm"><Crm /></RequirePerm>} />
 
             {/* Consignação */}
-            <Route path="/consignacao" element={<Consignacao />} />
+            <Route path="/consignacao" element={<RequireAdmin><Consignacao /></RequireAdmin>} />
 
             {/* Estimates */}
-            <Route path="/estimates" element={<Estimates />} />
-            <Route path="/estimates/novo" element={<EstimateForm />} />
-            <Route path="/estimates/:id/editar" element={<EstimateForm />} />
-            <Route path="/estimates/:id" element={<EstimateView />} />
+            <Route path="/estimates" element={<RequirePerm p="orcamentos"><Estimates /></RequirePerm>} />
+            <Route path="/estimates/novo" element={<RequirePerm p="orcamentos"><EstimateForm /></RequirePerm>} />
+            <Route path="/estimates/:id/editar" element={<RequirePerm p="orcamentos"><EstimateForm /></RequirePerm>} />
+            <Route path="/estimates/:id" element={<RequirePerm p="orcamentos"><EstimateView /></RequirePerm>} />
 
             {/* Finance */}
-            <Route path="/despesas" element={<Despesas />} />
-            <Route path="/contas-pagar" element={<ContasPagar />} />
-            <Route path="/contas-receber" element={<ContasReceber />} />
-            <Route path="/compras" element={<Compras />} />
-            <Route path="/caixa" element={<Caixa />} />
+            <Route path="/despesas" element={<RequireAdmin><Despesas /></RequireAdmin>} />
+            <Route path="/contas-pagar" element={<RequireAdmin><ContasPagar /></RequireAdmin>} />
+            <Route path="/contas-receber" element={<RequireAdmin><ContasReceber /></RequireAdmin>} />
+            <Route path="/compras" element={<RequireAdmin><Compras /></RequireAdmin>} />
+            <Route path="/caixa" element={<RequireAdmin><Caixa /></RequireAdmin>} />
 
             {/* Projetos */}
-            <Route path="/projetos" element={<Projetos />} />
-            <Route path="/projetos/novo" element={<ProjetoForm />} />
-            <Route path="/projetos/:id" element={<ProjetoDetail />} />
-            <Route path="/projetos/:id/editar" element={<ProjetoForm />} />
+            <Route path="/projetos" element={<RequirePerm p="projetos"><Projetos /></RequirePerm>} />
+            <Route path="/projetos/novo" element={<RequirePerm p="projetos"><ProjetoForm /></RequirePerm>} />
+            <Route path="/projetos/:id" element={<RequirePerm p="projetos"><ProjetoDetail /></RequirePerm>} />
+            <Route path="/projetos/:id/editar" element={<RequirePerm p="projetos"><ProjetoForm /></RequirePerm>} />
 
             {/* Ponto */}
             <Route path="/ponto" element={<Ponto />} />
             <Route path="/admin-ponto" element={<RequireAdmin><AdminPonto /></RequireAdmin>} />
-            <Route path="/quilometragem" element={<Quilometragem />} />
+            <Route path="/quilometragem" element={<RequirePerm p="quilometragem"><Quilometragem /></RequirePerm>} />
 
             {/* Reports */}
-            <Route path="/relatorios" element={<Relatorios />} />
+            <Route path="/relatorios" element={<RequireAdmin><Relatorios /></RequireAdmin>} />
             <Route path="/relatorios/impostos" element={<RequireAdmin><RelatorioImpostos /></RequireAdmin>} />
 
             {/* Other */}
-            <Route path="/comissoes" element={<Comissoes />} />
+            <Route path="/comissoes" element={<RequireAdmin><Comissoes /></RequireAdmin>} />
             <Route path="/vendedores" element={<RequireAdmin><Vendedores /></RequireAdmin>} />
 
-            <Route path="/configuracoes" element={<Configuracoes />} />
-            <Route path="/configuracoes/lembretes" element={<ConfiguracoesLembretes />} />
+            <Route path="/configuracoes" element={<RequireAdmin><Configuracoes /></RequireAdmin>} />
+            <Route path="/configuracoes/lembretes" element={<RequireAdmin><ConfiguracoesLembretes /></RequireAdmin>} />
             <Route path="/backup" element={<RequireAdmin><Backup /></RequireAdmin>} />
 
             {/* Profile */}

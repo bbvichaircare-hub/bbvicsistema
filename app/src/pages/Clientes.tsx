@@ -391,13 +391,13 @@ export function Clientes() {
                     >
                       Ver
                     </button>
-                    <button
+                    {isAdmin && (<button
                       onClick={e => { e.stopPropagation(); setDeleteConfirm({ id: cliente.id!, nome: cliente.nome }) }}
                       className="p-2 rounded-xl text-red-400 hover:bg-red-50 transition-colors ml-1"
                       title="Excluir cliente"
                     >
                       <Trash2 className="w-4 h-4" />
-                    </button>
+                    </button>)}
 
                   </td>
 
@@ -429,13 +429,13 @@ export function Clientes() {
                   <button onClick={() => navigate(`/clientes/${cliente.id}/editar`)} className="p-1.5 rounded-lg text-gray-400 hover:text-blue-500 hover:bg-blue-50">
                     <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
                   </button>
-                  <button
+                  {isAdmin && (<button
                     onClick={e => { e.stopPropagation(); setDeleteConfirm({ id: cliente.id!, nome: cliente.nome }) }}
                     className="p-2 rounded-xl text-red-400 hover:bg-red-50 transition-colors"
                     title="Excluir cliente"
                   >
                     <Trash2 className="w-4 h-4" />
-                  </button>
+                  </button>)}
                 </div>
               </div>
             ))}
