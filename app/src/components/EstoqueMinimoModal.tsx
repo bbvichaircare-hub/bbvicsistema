@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { collection, doc, getDocs, query, Timestamp, where, writeBatch } from 'firebase/firestore'
+import { doc, Timestamp, writeBatch } from 'firebase/firestore'
+import { vendidosPorProduto, minimoUmMes, ehKitConfigurado } from '@/lib/vendasProduto'
 import { db } from '@/lib/firebase'
 import { toast } from 'sonner'
 import { X, Loader2, Search } from 'lucide-react'
@@ -31,48 +32,29 @@ export function EstoqueMinimoModal({ produtos, onClose, onSaved }: Props) {
   const [busca, setBusca] = useState('')
   const [salvando, setSalvando] = useState(false)
 
-  const prodById = useMemo(() => { const m: Record<string, any> = {}; produtos.forEach(p => { m[p.id] = p }); return m }, [produtos])
-  const prodByNome = useMemo(() => { const m: Record<string, any> = {}; produtos.forEach(p => { const n = norm(p.nome); if (n && !m[n]) m[n] = p }); return m }, [produtos])
 
   useEffect(() => {
     let cancel = false
     ;(async () => {
       setLoading(true)
       try {
-        const inicio = new Date(); inicio.setHours(0, 0, 0, 0); inicio.setMonth(inicio.getMonth() - meses)
-        const snap = await getDocs(query(collection(db, 'invoices'), where('data_emissao', '>=', Timestamp.fromDate(inicio))))
-        const soma: Record<string, number> = {}
-        const add = (id: string, q: number) => { soma[id] = (soma[id] || 0) + q }
-        let n = 0
-        snap.docs.forEach(d => {
-          const f: any = d.data()
-          if (['cancelado', 'rascunho'].includes(f.status)) return
-          n++
-          ;(f.items || f.itens || []).forEach((i: any) => {
-            const qtd = Number(i.quantidade) || 1
-            const prod = (i.produto_id && prodById[i.produto_id]) || prodByNome[norm(i.produto_nome || i.descricao || i.nome || '')]
-            if (!prod) return
-            const comps = prod.eh_kit && Array.isArray(prod.kit_itens) ? prod.kit_itens.filter((k: any) => k?.produto_id) : []
-            if (comps.length) comps.forEach((k: any) => add(k.produto_id, qtd * (Number(k.quantidade) || 1)))
-            else add(prod.id, qtd)
-          })
-        })
-        if (!cancel) { setVendidos(soma); setQtdFaturas(n) }
+        const r = await vendidosPorProduto(produtos, meses)
+        if (!cancel) { setVendidos(r.vendidos); setQtdFaturas(r.faturas) }
       } catch (e) {
         console.error(e)
         if (!cancel) toast.error('Erro ao ler as vendas. Se o limite diário do banco estourou, tente mais tarde.')
       } finally { if (!cancel) setLoading(false) }
     })()
     return () => { cancel = true }
-  }, [meses, prodById, prodByNome])
+  }, [meses, produtos])
 
   const linhas = useMemo(() => produtos
-    .filter(p => !(p.eh_kit && Array.isArray(p.kit_itens) && p.kit_itens.some((k: any) => k?.produto_id)))
+    .filter(p => !ehKitConfigurado(p))
     .map(p => {
       const total = vendidos[p.id] || 0
       const media = total / meses
       const atual = Number(p.estoque_minimo) || 0
-      const novo = total > 0 ? Math.ceil(media) : (semVendaZerar ? 0 : atual)
+      const novo = total > 0 ? minimoUmMes(total, meses) : (semVendaZerar ? 0 : atual)
       return { p, total, media, atual, novo }
     })
     .sort((a, b) => b.total - a.total || String(a.p.nome).localeCompare(String(b.p.nome))), [produtos, vendidos, meses, semVendaZerar])
