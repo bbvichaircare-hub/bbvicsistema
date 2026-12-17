@@ -15,7 +15,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { Trash2, Search, X, Send, Save, ArrowLeft, Plus, Minus, FileDown, UserPlus, Truck, PackageCheck } from 'lucide-react';
 import { gerarPDFFatura } from '@/lib/pdfUtils';
 import type { Cliente, Produto, DocumentItem, Invoice } from '@/types';
-import { parseDataFlex, realinharDatasParcelas } from '@/lib/faturas';
+import { parseDataFlex, realinharDatasParcelas, valorEmAtraso } from '@/lib/faturas';
 import { HistoricoPagamentos } from '@/components/HistoricoPagamentos';
 
 interface VendedorOpt { uid: string; nome: string; comissao_percentual?: number }
@@ -145,6 +145,62 @@ export function InvoiceForm() {
   }, [user, isAdmin]);
 
   useEffect(() => { if (isEditing && id) fetchInvoice(id); }, [id]);
+
+  // Faturas em atraso do cliente escolhido (aviso ao vender).
+  // Admin e quem tem acesso total veem as faturas de todos os vendedores;
+  // vendedor vê só as dele (as regras do banco não deixam ler as dos outros).
+  const [atrasosCliente, setAtrasosCliente] = useState<{ id: string; numero: string; valor: number; vencimento: Date | null }[]>([]);
+  useEffect(() => {
+    const cliId = cliente?.id;
+    setAtrasosCliente([]);
+    if (!cliId || !user?.uid) return;
+    let cancelado = false;
+    const verTodos = isAdmin || (user as any)?.ver_todos_clientes === true;
+    const q = verTodos
+      ? query(collection(db, 'invoices'), where('cliente_id', '==', cliId))
+      : query(collection(db, 'invoices'), where('cliente_id', '==', cliId), where('vendedor_id', '==', user.uid));
+    getDocs(q).then(snap => {
+      if (cancelado) return;
+      const lista = snap.docs
+        .filter(d => d.id !== id)
+        .map(d => {
+          const inv: any = { id: d.id, ...d.data() };
+          const valor = valorEmAtraso(inv);
+          const venc = parseDataFlex(inv.data_vencimento ?? inv.vencimento ?? inv.due_date);
+          return { id: d.id, numero: String(inv.numero || d.id), valor, vencimento: venc };
+        })
+        .filter(x => x.valor > 0.01)
+        .sort((a, b) => (a.vencimento?.getTime() || 0) - (b.vencimento?.getTime() || 0));
+      setAtrasosCliente(lista);
+    }).catch(() => { /* sem permissão ou sem conexão: só não mostra o aviso */ });
+    return () => { cancelado = true; };
+  }, [cliente?.id, user?.uid, isAdmin, id]);
+  const totalAtrasoCliente = atrasosCliente.reduce((s, x) => s + x.valor, 0);
+
+  // Venda nova para cliente com faturas em atraso: exige confirmação e motivo,
+  // e devolve o registro da liberação (gravado na fatura). false = cancelou.
+  const liberarClienteEmAtraso = (): false | null | Record<string, any> => {
+    if (isEditing || atrasosCliente.length === 0) return null;
+    const linhas = atrasosCliente.slice(0, 8).map(a =>
+      `• ${a.numero}${a.vencimento ? ' (venceu ' + a.vencimento.toLocaleDateString('pt-BR') + ')' : ''}: ${formatCurrency(a.valor)}`
+    ).join('\n');
+    const mais = atrasosCliente.length > 8 ? `\n… e mais ${atrasosCliente.length - 8}` : '';
+    const ok = window.confirm(
+      `⚠️ ${cliente?.nome || 'Este cliente'} tem ${atrasosCliente.length} fatura(s) em atraso, total ${formatCurrency(totalAtrasoCliente)}:\n\n${linhas}${mais}\n\nPara vender mesmo assim é preciso liberar. Ficará registrado na fatura quem liberou, a data e o motivo.\n\nLiberar a venda?`
+    );
+    if (!ok) return false;
+    const motivo = (window.prompt('Motivo da liberação (obrigatório):', '') || '').trim();
+    if (!motivo) { toast.error('Venda não liberada: informe o motivo.'); return false; }
+    return {
+      liberado_por_id: user?.uid || '',
+      liberado_por_nome: (user as any)?.nome || (user as any)?.email || '',
+      liberado_em: Timestamp.now(),
+      motivo,
+      qtd_faturas: atrasosCliente.length,
+      valor_em_atraso: Math.round(totalAtrasoCliente * 100) / 100,
+      faturas: atrasosCliente.map(a => a.numero),
+    };
+  };
   useEffect(() => { calcularTotais(); }, [items, descontoInput, taxaInput, taxaEnvioInput, descontoTipo]);
 
   const fetchClientes = async () => {
@@ -451,6 +507,8 @@ export function InvoiceForm() {
   const handleSave = async () => {
     if (!cliente) { toast.error('Selecione um cliente'); return; }
     if (items.length === 0) { toast.error('Adicione pelo menos um item'); return; }
+    const liberacao = liberarClienteEmAtraso();
+    if (liberacao === false) return;
     // Estoque: confere antes de gravar (bloqueia ou avisa, conforme Configurações).
     // Na edição de fatura já baixada, só conta o que o novo pedido acrescenta.
     const estoqueJaBaixado = isEditing && (invoiceRaw as any)?.estoque_baixado === true;
@@ -493,9 +551,10 @@ export function InvoiceForm() {
         // Cliente mudou o pedido: estoque passa a refletir a fatura final
         if (estoqueJaBaixado) await ajustarEstoqueEdicao(itensAnteriores, items, `Fatura ${numero} alterada`);
       } else {
-        const data = buildInvoiceData('rascunho');
+        const data: any = { ...buildInvoiceData('rascunho'), ...(liberacao ? { liberacao_atraso: liberacao } : {}) };
         const ref = await addDoc(collection(db, 'invoices'), data);
         await criarContaReceber(data, ref.id, numero);
+        if (liberacao) import('@/lib/auditLog').then(({ logActivity }) => logActivity('Venda liberada com cliente em atraso', `Fatura ${numero} · ${cliente?.nome || ''} · ${liberacao.qtd_faturas} fatura(s) em atraso, ${formatCurrency(liberacao.valor_em_atraso)} · motivo: ${liberacao.motivo}`, 'fatura')).catch(() => {});
         await baixarEstoqueFatura(ref.id, items, `Venda via fatura ${numero}`);
       }
       import('@/lib/auditLog').then(({ logActivity }) => logActivity(isEditing ? 'Fatura editada' : 'Fatura criada', `Fatura para cliente: ${cliente?.nome || ''}`, 'fatura')).catch(() => {});
@@ -511,6 +570,8 @@ export function InvoiceForm() {
     if (!cliente) { toast.error('Selecione um cliente'); return; }
     if (items.length === 0) { toast.error('Adicione pelo menos um item'); return; }
     if (!cliente.telefone) { toast.error('Cliente não tem número de telefone cadastrado'); return; }
+    const liberacao = liberarClienteEmAtraso();
+    if (liberacao === false) return;
     // Estoque: confere antes de gravar (bloqueia ou avisa, conforme Configurações).
     // Na edição de fatura já baixada, só conta o que o novo pedido acrescenta.
     const estoqueJaBaixado = isEditing && (invoiceRaw as any)?.estoque_baixado === true;
@@ -558,10 +619,11 @@ export function InvoiceForm() {
         if (estoqueJaBaixado) await ajustarEstoqueEdicao(itensAnteriores, items, `Fatura ${numero} alterada`);
         invoiceDocId = id;
       } else {
-        const data = { ...buildInvoiceData('enviado'), public_token: token };
+        const data: any = { ...buildInvoiceData('enviado'), public_token: token, ...(liberacao ? { liberacao_atraso: liberacao } : {}) };
         const ref = await addDoc(collection(db, 'invoices'), data);
         invoiceDocId = ref.id;
         await criarContaReceber(data, ref.id, numero);
+        if (liberacao) import('@/lib/auditLog').then(({ logActivity }) => logActivity('Venda liberada com cliente em atraso', `Fatura ${numero} · ${cliente?.nome || ''} · ${liberacao.qtd_faturas} fatura(s) em atraso, ${formatCurrency(liberacao.valor_em_atraso)} · motivo: ${liberacao.motivo}`, 'fatura')).catch(() => {});
         await baixarEstoqueFatura(ref.id, items, `Venda via fatura ${numero}`);
       }
       const invoiceUrl = `${window.location.origin}/invoice/${invoiceDocId}`;
@@ -784,7 +846,35 @@ export function InvoiceForm() {
                 <X className="w-4 h-4" />
               </button>
             </div>
-          ) : (
+          ) : null}
+          {(invoiceRaw as any)?.liberacao_atraso && (() => {
+            const l: any = (invoiceRaw as any).liberacao_atraso;
+            const em: Date | null = l.liberado_em?.toDate ? l.liberado_em.toDate() : (l.liberado_em?.seconds ? new Date(l.liberado_em.seconds * 1000) : null);
+            return (
+              <div className="mt-3 p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-800">
+                <p className="font-semibold">🔓 Venda liberada com cliente em atraso</p>
+                <p>Por {l.liberado_por_nome || '—'}{em ? ' em ' + em.toLocaleString('pt-BR') : ''} · {l.qtd_faturas} fatura(s), {formatCurrency(l.valor_em_atraso || 0)}</p>
+                <p>Motivo: {l.motivo}</p>
+              </div>
+            );
+          })()}
+          {cliente && atrasosCliente.length > 0 && (
+            <div className="mt-3 p-3 rounded-xl border border-red-200 bg-red-50">
+              <p className="text-sm font-semibold text-red-700">
+                ⚠️ Cliente com {atrasosCliente.length} fatura{atrasosCliente.length > 1 ? 's' : ''} em atraso: {formatCurrency(totalAtrasoCliente)}
+              </p>
+              <ul className="mt-1 space-y-0.5">
+                {atrasosCliente.slice(0, 5).map(a => (
+                  <li key={a.id} className="text-xs text-red-600">
+                    <a href={`/invoices/${a.id}/editar`} target="_blank" rel="noreferrer" className="underline">{a.numero}</a>
+                    {a.vencimento ? ` · venceu ${a.vencimento.toLocaleDateString('pt-BR')}` : ''} · {formatCurrency(a.valor)}
+                  </li>
+                ))}
+                {atrasosCliente.length > 5 && <li className="text-xs text-red-600">… e mais {atrasosCliente.length - 5}</li>}
+              </ul>
+            </div>
+          )}
+          {cliente ? null : (
             <div className="space-y-2">
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
