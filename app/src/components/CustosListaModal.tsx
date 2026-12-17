@@ -127,7 +127,7 @@ export function CustosListaModal({ produtos, onClose, onSaved }: Props) {
     const fr = parseFloat(frete.replace(',', '.')) || 0
     const aba = (nome: string, rows: any[]) => {
       const ws = XLSX.utils.json_to_sheet(rows.length ? rows : [{ 'Resultado': 'Nenhum item' }])
-      ws['!cols'] = Object.keys(rows[0] || { a: 1 }).map((k, i) => ({ wch: i < 2 ? 50 : 14 }))
+      ws['!cols'] = Object.keys(rows[0] || { a: 1 }).map((_k, i) => ({ wch: i < 2 ? 50 : 14 }))
       XLSX.utils.book_append_sheet(wb, ws, nome)
     }
     const base = (l: typeof linhas[number]) => ({ 'Produto (sistema)': l.p.nome, 'Item da lista': l.item?.nome || '', 'Código': l.item?.codigo || '' })
