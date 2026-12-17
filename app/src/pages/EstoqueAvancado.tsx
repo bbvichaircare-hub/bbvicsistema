@@ -10,6 +10,7 @@ import * as XLSX from 'xlsx';
 import type { Produto } from '@/types';
 import { buscarTotalEmConsignacaoPorProduto } from '@/services/consignmentService';
 import { InventarioModal } from '@/components/InventarioModal';
+import { useConfirmarSenha } from '@/components/ConfirmarSenha';
 
 interface ProdutoForm {
   nome: string
@@ -212,6 +213,8 @@ export function EstoqueAvancado() {
 
   const [zerando, setZerando] = useState(false);
   const [showInventario, setShowInventario] = useState(false);
+  const { pedirSenha, modalSenha } = useConfirmarSenha();
+  const comSenha = (descricao: string, fn: () => void) => async () => { if (await pedirSenha(descricao)) fn(); };
   const handleZerarEstoque = async () => {
     const comEstoque = produtos.filter(p => (Number(p.estoque) || 0) !== 0);
     if (comEstoque.length === 0) { toast.info('Todos os produtos já estão com estoque 0.'); return; }
@@ -567,6 +570,7 @@ export function EstoqueAvancado() {
 
   return (
     <div className="space-y-6">
+      {modalSenha}
       {showInventario && <InventarioModal produtos={produtos} onClose={() => setShowInventario(false)} onSaved={() => { fetchProdutos(); fetchMovimentos(); }} />}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
@@ -582,26 +586,26 @@ export function EstoqueAvancado() {
               <button onClick={handleDownloadTemplate} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[#6F2738]/50 text-[#6F2738] text-sm hover:bg-[#6F2738]/5">
                 <Download className="w-4 h-4"/> Baixar Modelo
               </button>
-              <button onClick={() => importRef.current?.click()} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 text-gray-600 text-sm hover:bg-gray-50">
+              <button onClick={comSenha('Importar planilha de estoque', () => importRef.current?.click())} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-gray-200 text-gray-600 text-sm hover:bg-gray-50">
                 <Upload className="w-4 h-4"/> Importar Excel
               </button>
               <input ref={importRef} type="file" accept=".xlsx,.xls,.csv" className="hidden" onChange={handleImport}/>
-              <button onClick={() => setShowInventario(true)} className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#6F2738] text-white text-sm hover:opacity-90" title="Digitar a contagem de todos os produtos e salvar de uma vez">
+              <button onClick={comSenha('Abrir o Modo Inventário', () => setShowInventario(true))} className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#6F2738] text-white text-sm hover:opacity-90" title="Digitar a contagem de todos os produtos e salvar de uma vez">
                 <SlidersHorizontal className="w-4 h-4"/> Modo Inventário
               </button>
-              <button onClick={handleZerarEstoque} disabled={zerando} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-red-200 text-red-600 text-sm hover:bg-red-50 disabled:opacity-50" title="Zera o estoque de todos os produtos para começar um inventário (baixa backup antes)">
+              <button onClick={comSenha('Zerar o estoque de todos os produtos', handleZerarEstoque)} disabled={zerando} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-red-200 text-red-600 text-sm hover:bg-red-50 disabled:opacity-50" title="Zera o estoque de todos os produtos para começar um inventário (baixa backup antes)">
                 <RotateCcw className="w-4 h-4"/> {zerando ? 'Zerando...' : 'Zerar Estoque'}
               </button>
-              <button onClick={handleRemoverDuplicatas} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-blue-200 text-blue-600 text-sm hover:bg-blue-50" title="Remove produtos com nome duplicado, mantendo o com maior preço">
+              <button onClick={comSenha('Remover produtos duplicados', handleRemoverDuplicatas)} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-blue-200 text-blue-600 text-sm hover:bg-blue-50" title="Remove produtos com nome duplicado, mantendo o com maior preço">
                 <Trash2 className="w-4 h-4"/> Remover Duplicatas
               </button>
-              <button onClick={handleRemoverZerados} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-orange-200 text-orange-600 text-sm hover:bg-orange-50" title="Remove todos produtos com preço de custo e venda iguais a zero">
+              <button onClick={comSenha('Remover produtos com preço zero', handleRemoverZerados)} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-orange-200 text-orange-600 text-sm hover:bg-orange-50" title="Remove todos produtos com preço de custo e venda iguais a zero">
                 <Trash2 className="w-4 h-4"/> Remover Zerados
               </button>
               <div className="flex gap-2">
                 {produtos.length > 0 && (
                   <button
-                    onClick={() => setDeleteAllConfirm(true)}
+                    onClick={comSenha('Excluir todos os produtos', () => setDeleteAllConfirm(true))}
                     className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-red-200 text-red-500 text-sm font-semibold hover:bg-red-50"
                   >
                     <Trash2 className="w-4 h-4" /> Excluir Todos
