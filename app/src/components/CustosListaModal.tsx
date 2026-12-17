@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import * as XLSX from 'xlsx'
 import { X, Upload, Search, Download, Save } from 'lucide-react'
 import { tokens, similaridade } from '@/lib/matchProdutos'
+import { pareceKit } from '@/lib/custoKit'
 
 /**
  * Atualiza o CUSTO dos produtos a partir de uma lista de preços do fornecedor (Excel/CSV).
@@ -12,6 +13,9 @@ import { tokens, similaridade } from '@/lib/matchProdutos'
  * - Liga cada produto do sistema ao item da lista pelo código (se já salvo) ou pelo nome.
  * - Só grava preco_custo (+ margem e código do fornecedor). NÃO altera preço de venda.
  * - Lista os produtos cujo preço de venda está diferente do "Salon Price" da lista.
+ * - Filtro "Venda abaixo do Salon": permite subir a venda até o Salon só nos
+ *   produtos que você marcar (nada vem marcado), com backup.
+ * - Kits, combos e caixas ficam fora (o custo deles é calculado em "Custo dos kits").
  */
 
 interface ItemLista { codigo: string; nome: string; custo: number; salon: number | null; t: ReturnType<typeof tokens> }
@@ -37,11 +41,12 @@ export function CustosListaModal({ produtos, onClose, onSaved }: Props) {
   const [frete, setFrete] = useState('6')
   const [escolha, setEscolha] = useState<Record<string, string>>({}) // produtoId → codigo da lista ('' = nenhum)
   const [marcado, setMarcado] = useState<Record<string, boolean>>({})
-  const [filtro, setFiltro] = useState<'muda' | 'venda' | 'conferir' | 'sem' | 'todos'>('muda')
+  const [filtro, setFiltro] = useState<'muda' | 'abaixo' | 'venda' | 'conferir' | 'sem' | 'todos'>('muda')
+  const [subir, setSubir] = useState<Record<string, boolean>>({}) // produtoId → subir venda ao Salon
   const [busca, setBusca] = useState('')
   const [salvando, setSalvando] = useState(false)
 
-  const candidatos = useMemo(() => produtos.filter(p => !p.eh_kit).sort((a, b) => String(a.nome).localeCompare(String(b.nome))), [produtos])
+  const candidatos = useMemo(() => produtos.filter(p => !p.eh_kit && !pareceKit(p.nome)).sort((a, b) => String(a.nome).localeCompare(String(b.nome))), [produtos])
   const fator = 1 + (parseFloat(frete.replace(',', '.')) || 0) / 100
   const listaPorCodigo = useMemo(() => { const m: Record<string, ItemLista> = {}; lista.forEach(l => { if (l.codigo) m[l.codigo] = l }); return m }, [lista])
 
@@ -51,8 +56,13 @@ export function CustosListaModal({ produtos, onClose, onSaved }: Props) {
     if (!lista.length) return out
     candidatos.forEach(p => {
       const cod = String(p.codigo_fornecedor || '')
-      if (cod && listaPorCodigo[cod]) { out[p.id] = [{ item: listaPorCodigo[cod], score: 1 }]; return }
       const tp = tokens(p.nome)
+      if (cod && listaPorCodigo[cod]) {
+        // o mesmo código pode aparecer em mais de um item da lista: fica o de nome mais parecido
+        const mesmos = lista.filter(l => l.codigo === cod)
+        const melhor = mesmos.length > 1 ? mesmos.reduce((a, b) => similaridade(tp, b.t) > similaridade(tp, a.t) ? b : a) : listaPorCodigo[cod]
+        out[p.id] = [{ item: melhor, score: 1 }]; return
+      }
       out[p.id] = lista.map(l => ({ item: l, score: similaridade(tp, l.t) })).filter(x => x.score >= 0.25).sort((a, b) => b.score - a.score).slice(0, 5)
     })
     return out
@@ -61,7 +71,7 @@ export function CustosListaModal({ produtos, onClose, onSaved }: Props) {
   const linhas = useMemo(() => candidatos.map(p => {
     const sug = sugestoes[p.id] || []
     const cod = escolha[p.id] !== undefined ? escolha[p.id] : (sug[0] && sug[0].score >= MEDIA ? sug[0].item.codigo : '')
-    const item = cod ? (lista.find(l => l.codigo === cod) || null) : null
+    const item = cod ? (sug.find(s => s.item.codigo === cod)?.item || lista.find(l => l.codigo === cod) || null) : null
     const score = item ? (sug.find(s => s.item.codigo === cod)?.score ?? 1) : 0
     const custoAtual = Number(p.preco_custo) || 0
     const custoNovo = item ? r2(item.custo * fator) : null
@@ -69,11 +79,13 @@ export function CustosListaModal({ produtos, onClose, onSaved }: Props) {
     const mudaCusto = custoNovo !== null && Math.abs(custoNovo - custoAtual) >= 0.005
     const vendaDif = !!item && item.salon !== null && Math.abs(venda - item.salon) >= 0.005
     const marcadoPadrao = mudaCusto && (escolha[p.id] !== undefined || score >= ALTA)
-    return { p, sug, item, score, custoAtual, custoNovo, venda, mudaCusto, vendaDif, aplicar: marcado[p.id] ?? marcadoPadrao }
+    const abaixo = vendaDif && venda < (item!.salon as number)
+    return { p, sug, item, score, custoAtual, custoNovo, venda, mudaCusto, vendaDif, abaixo, aplicar: marcado[p.id] ?? marcadoPadrao }
   }), [candidatos, sugestoes, escolha, marcado, lista, fator])
 
   const contagem = {
     muda: linhas.filter(l => l.mudaCusto).length,
+    abaixo: linhas.filter(l => l.abaixo).length,
     venda: linhas.filter(l => l.vendaDif).length,
     conferir: linhas.filter(l => l.item && l.score < ALTA).length,
     sem: linhas.filter(l => !l.item).length,
@@ -81,6 +93,7 @@ export function CustosListaModal({ produtos, onClose, onSaved }: Props) {
   }
   const visiveis = linhas.filter(l => {
     if (filtro === 'muda' && !l.mudaCusto) return false
+    if (filtro === 'abaixo' && !l.abaixo) return false
     if (filtro === 'venda' && !l.vendaDif) return false
     if (filtro === 'conferir' && !(l.item && l.score < ALTA)) return false
     if (filtro === 'sem' && l.item) return false
@@ -88,6 +101,46 @@ export function CustosListaModal({ produtos, onClose, onSaved }: Props) {
     return true
   })
   const aAplicar = linhas.filter(l => l.aplicar && l.item && l.mudaCusto)
+  const aSubir = linhas.filter(l => l.abaixo && subir[l.p.id])
+  const modoVenda = filtro === 'abaixo'
+
+  // "marcar todos" do cabeçalho: age só nas linhas visíveis
+  const marcaveis = visiveis.filter(l => modoVenda ? l.abaixo : (l.item && l.mudaCusto))
+  const todosMarcados = marcaveis.length > 0 && marcaveis.every(l => modoVenda ? subir[l.p.id] : l.aplicar)
+  const marcarTodos = (v: boolean) => {
+    if (modoVenda) setSubir(s => { const n = { ...s }; marcaveis.forEach(l => { n[l.p.id] = v }); return n })
+    else setMarcado(m => { const n = { ...m }; marcaveis.forEach(l => { n[l.p.id] = v }); return n })
+  }
+
+  const salvarVenda = async () => {
+    if (!aSubir.length) { toast.info('Marque os produtos que devem subir para o preço Salon.'); return }
+    if (!window.confirm(`Subir o PREÇO DE VENDA de ${aSubir.length} produto(s) para o Salon Price da lista?\n\nO custo não muda. Um backup será baixado antes.`)) return
+    setSalvando(true)
+    try {
+      const wb = XLSX.utils.book_new()
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(aSubir.map(l => ({
+        'Produto': l.p.nome, 'Item da lista': l.item!.nome, 'Código': l.item!.codigo,
+        'Venda anterior': l.venda, 'Venda nova (Salon)': l.item!.salon, 'Custo': l.custoAtual,
+      }))), 'Venda')
+      XLSX.writeFile(wb, `backup_venda_salon_${new Date().toISOString().slice(0, 10)}_${Date.now() % 100000}.xlsx`)
+      for (let i = 0; i < aSubir.length; i += 400) {
+        const batch = writeBatch(db)
+        aSubir.slice(i, i + 400).forEach(l => {
+          const venda = r2(l.item!.salon as number)
+          batch.update(doc(db, 'produtos', l.p.id), {
+            preco: venda,
+            preco_venda: venda,
+            margem_lucro: l.custoAtual > 0 ? r2(((venda - l.custoAtual) / l.custoAtual) * 100) : 0,
+            updated_at: Timestamp.now(),
+          })
+        })
+        await batch.commit()
+      }
+      toast.success(`Preço de venda atualizado em ${aSubir.length} produto(s).`)
+      onSaved(); onClose()
+    } catch (e) { console.error(e); toast.error('Erro ao salvar. Atualize a página e confira.') }
+    finally { setSalvando(false) }
+  }
 
   const lerArquivo = (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]; if (!f) return
@@ -188,7 +241,7 @@ export function CustosListaModal({ produtos, onClose, onSaved }: Props) {
         <div className="px-5 py-4 border-b border-gray-100 flex items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-gray-900">Atualizar custos pela lista do fornecedor</h2>
-            <p className="text-xs text-gray-500">Custo = preço da lista + frete. Só o custo é gravado; o preço de venda não muda.</p>
+            <p className="text-xs text-gray-500">Custo = preço da lista + frete. "Atualizar custos" só grava o custo. A venda só muda no filtro "Venda ABAIXO do Salon", nos produtos que você marcar.</p>
           </div>
           <button onClick={onClose} className="p-2 rounded-lg hover:bg-gray-100"><X className="w-5 h-5 text-gray-500" /></button>
         </div>
@@ -212,7 +265,7 @@ export function CustosListaModal({ produtos, onClose, onSaved }: Props) {
         ) : (<>
           <div className="px-5 py-2 border-b border-gray-100 flex flex-wrap items-center gap-2">
             {([
-              ['muda', 'Custo muda'], ['venda', 'Venda ≠ Salon'], ['conferir', 'Conferir ligação'], ['sem', 'Sem correspondência'], ['todos', 'Todos'],
+              ['muda', 'Custo muda'], ['abaixo', 'Venda ABAIXO do Salon'], ['venda', 'Venda ≠ Salon'], ['conferir', 'Conferir ligação'], ['sem', 'Sem correspondência'], ['todos', 'Todos'],
             ] as const).map(([k, l]) => (
               <button key={k} onClick={() => setFiltro(k)} className={`px-3 py-1 rounded-full text-xs font-semibold border ${filtro === k ? 'bg-[#6F2738] text-white border-[#6F2738]' : 'border-gray-200 text-gray-600'}`}>
                 {l} ({contagem[k]})
@@ -232,7 +285,7 @@ export function CustosListaModal({ produtos, onClose, onSaved }: Props) {
             <table className="w-full text-sm">
               <thead className="sticky top-0 bg-gray-50 text-xs text-gray-400 uppercase z-10">
                 <tr>
-                  <th className="px-3 py-2 w-8"></th>
+                  <th className="px-3 py-2 w-8"><input type="checkbox" title="Marcar todos os visíveis" checked={todosMarcados} disabled={!marcaveis.length} onChange={e => marcarTodos(e.target.checked)} /></th>
                   <th className="px-3 py-2 text-left">Produto (sistema)</th>
                   <th className="px-3 py-2 text-left">Item da lista</th>
                   <th className="px-3 py-2 text-right">Custo atual</th>
@@ -243,8 +296,10 @@ export function CustosListaModal({ produtos, onClose, onSaved }: Props) {
               </thead>
               <tbody className="divide-y divide-gray-50">
                 {visiveis.map(l => (
-                  <tr key={l.p.id} className={l.aplicar && l.mudaCusto ? 'bg-amber-50/40' : ''}>
-                    <td className="px-3 py-2"><input type="checkbox" disabled={!l.item || !l.mudaCusto} checked={!!(l.aplicar && l.item && l.mudaCusto)} onChange={e => setMarcado(m => ({ ...m, [l.p.id]: e.target.checked }))} /></td>
+                  <tr key={l.p.id} className={modoVenda ? (subir[l.p.id] ? 'bg-green-50/60' : '') : (l.aplicar && l.mudaCusto ? 'bg-amber-50/40' : '')}>
+                    <td className="px-3 py-2">{modoVenda
+                      ? <input type="checkbox" checked={!!subir[l.p.id]} onChange={e => setSubir(s => ({ ...s, [l.p.id]: e.target.checked }))} title="Subir a venda para o Salon" />
+                      : <input type="checkbox" disabled={!l.item || !l.mudaCusto} checked={!!(l.aplicar && l.item && l.mudaCusto)} onChange={e => setMarcado(m => ({ ...m, [l.p.id]: e.target.checked }))} />}</td>
                     <td className="px-3 py-2 text-gray-800">{l.p.nome}</td>
                     <td className="px-3 py-2">
                       <select value={l.item?.codigo || ''} onChange={e => { setEscolha(s => ({ ...s, [l.p.id]: e.target.value })); setMarcado(m => { const n = { ...m }; delete n[l.p.id]; return n }) }}
@@ -258,7 +313,7 @@ export function CustosListaModal({ produtos, onClose, onSaved }: Props) {
                     <td className="px-3 py-2 text-right text-gray-500">{fmt(l.custoAtual)}</td>
                     <td className={`px-3 py-2 text-right font-semibold ${l.mudaCusto ? 'text-[#6F2738]' : 'text-gray-400'}`}>{fmt(l.custoNovo)}</td>
                     <td className={`px-3 py-2 text-right ${l.vendaDif ? 'text-red-600 font-semibold' : 'text-gray-500'}`}>{fmt(l.venda)}</td>
-                    <td className="px-3 py-2 text-right text-gray-500">{fmt(l.item?.salon)}</td>
+                    <td className={`px-3 py-2 text-right ${l.abaixo ? 'text-green-700 font-semibold' : 'text-gray-500'}`}>{fmt(l.item?.salon)}{l.abaixo && <div className="text-[10px] font-normal text-red-500">-{fmt(r2((l.item!.salon as number) - l.venda))}</div>}</td>
                   </tr>
                 ))}
                 {visiveis.length === 0 && <tr><td colSpan={7} className="px-4 py-10 text-center text-gray-400">Nada neste filtro.</td></tr>}
@@ -266,15 +321,27 @@ export function CustosListaModal({ produtos, onClose, onSaved }: Props) {
             </table>
           </div>
 
-          <div className="px-5 py-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-sm text-gray-600"><b>{aAplicar.length}</b> custo(s) marcados para atualizar · ligações "conferir" vêm desmarcadas</p>
-            <div className="flex gap-2">
-              <button onClick={onClose} className="px-4 py-2 rounded-xl border border-gray-200 text-sm text-gray-600 hover:bg-gray-50">Cancelar</button>
-              <button onClick={salvar} disabled={salvando || !aAplicar.length} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#6F2738] text-white text-sm font-medium hover:opacity-90 disabled:opacity-50">
-                <Save className="w-4 h-4" /> {salvando ? 'Salvando...' : 'Atualizar custos'}
-              </button>
+          {modoVenda ? (
+            <div className="px-5 py-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3 bg-green-50/40">
+              <p className="text-sm text-gray-600"><b>{aSubir.length}</b> preço(s) de venda marcados para subir ao Salon · confira se o item da lista é o mesmo produto antes de marcar</p>
+              <div className="flex gap-2">
+                <button onClick={onClose} className="px-4 py-2 rounded-xl border border-gray-200 text-sm text-gray-600 hover:bg-gray-50">Cancelar</button>
+                <button onClick={salvarVenda} disabled={salvando || !aSubir.length} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-green-600 text-white text-sm font-medium hover:bg-green-700 disabled:opacity-50">
+                  <Save className="w-4 h-4" /> {salvando ? 'Salvando...' : 'Subir venda para o Salon'}
+                </button>
+              </div>
             </div>
-          </div>
+          ) : (
+          <div className="px-5 py-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-gray-600"><b>{aAplicar.length}</b> custo(s) marcados para atualizar · ligações "conferir" vêm desmarcadas</p>
+              <div className="flex gap-2">
+                <button onClick={onClose} className="px-4 py-2 rounded-xl border border-gray-200 text-sm text-gray-600 hover:bg-gray-50">Cancelar</button>
+                <button onClick={salvar} disabled={salvando || !aAplicar.length} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#6F2738] text-white text-sm font-medium hover:opacity-90 disabled:opacity-50">
+                  <Save className="w-4 h-4" /> {salvando ? 'Salvando...' : 'Atualizar custos'}
+                </button>
+              </div>
+            </div>
+          )}
         </>)}
       </div>
     </div>

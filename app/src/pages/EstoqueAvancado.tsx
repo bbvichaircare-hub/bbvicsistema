@@ -14,6 +14,7 @@ import { KitItensEditor } from '@/components/KitItensEditor';
 import { EstoqueMinimoModal } from '@/components/EstoqueMinimoModal';
 import { EdicaoMassaModal } from '@/components/EdicaoMassaModal';
 import { CustosListaModal } from '@/components/CustosListaModal';
+import { CustoKitsModal } from '@/components/CustoKitsModal';
 import { vendidosPorProduto, minimoUmMes, ehKitConfigurado } from '@/lib/vendasProduto';
 
 interface ProdutoForm {
@@ -230,6 +231,7 @@ export function EstoqueAvancado() {
   const [showMinimo, setShowMinimo] = useState(false);
   const [showMassa, setShowMassa] = useState(false);
   const [showCustos, setShowCustos] = useState(false);
+  const [showCustoKits, setShowCustoKits] = useState(false);
   // Mínimo para 1 mês (média dos últimos 3 meses), calculado uma vez ao abrir a tela
   const MESES_MEDIA = 3;
   const [vendidos3m, setVendidos3m] = useState<Record<string, number> | null>(null);
@@ -598,6 +600,7 @@ export function EstoqueAvancado() {
     <div className="space-y-6">
       {modalSenha}
       {showCustos && <CustosListaModal produtos={produtos} onClose={() => setShowCustos(false)} onSaved={fetchProdutos} />}
+      {showCustoKits && <CustoKitsModal produtos={produtos} onClose={() => setShowCustoKits(false)} onSaved={fetchProdutos} />}
       {showMassa && <EdicaoMassaModal produtos={produtos} onClose={() => setShowMassa(false)} onSaved={fetchProdutos} />}
       {showMinimo && <EstoqueMinimoModal produtos={produtos} onClose={() => setShowMinimo(false)} onSaved={fetchProdutos} />}
       {showInventario && <InventarioModal produtos={produtos} onClose={() => setShowInventario(false)} onSaved={() => { fetchProdutos(); fetchMovimentos(); }} />}
@@ -627,6 +630,9 @@ export function EstoqueAvancado() {
               </button>
               <button onClick={comSenha('Atualizar custos pela lista do fornecedor', () => setShowCustos(true))} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[#6F2738]/50 text-[#6F2738] text-sm hover:bg-[#6F2738]/5" title="Atualiza o custo dos produtos com a lista de preços do fornecedor + frete">
                 <DollarSign className="w-4 h-4"/> Custos pela lista
+              </button>
+              <button onClick={comSenha('Calcular o custo dos kits pelos itens', () => setShowCustoKits(true))} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[#6F2738]/50 text-[#6F2738] text-sm hover:bg-[#6F2738]/5" title="Custo do kit = soma do custo dos itens que o compõem">
+                <Package className="w-4 h-4"/> Custo dos kits
               </button>
               <button onClick={comSenha('Calcular estoque mínimo automático', () => setShowMinimo(true))} className="flex items-center gap-2 px-3 py-2 rounded-xl border border-[#6F2738]/50 text-[#6F2738] text-sm hover:bg-[#6F2738]/5" title="Estoque mínimo = média de vendas por mês">
                 <TrendingUp className="w-4 h-4"/> Estoque mínimo automático

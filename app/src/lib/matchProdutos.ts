@@ -18,7 +18,11 @@ const SINONIMOS: Record<string, string> = {
   ACAI: 'ACAI', CACAU: 'CACAU',
   COLORACAO: 'COLOR', COLORACOES: 'COLOR', TINTA: 'COLOR', TINTURA: 'COLOR', COR: 'COLOR',
 }
-const IGNORAR = new Set(['E', 'DE', 'DO', 'DA', 'DOS', 'DAS', 'COM', 'C', 'NEW', 'PACKING', 'MIRRA', 'PROFESSIONAL', 'MVC', 'MAISON', 'VISAGE', 'THE', 'AND', 'IN'])
+const IGNORAR = new Set(['E', 'DE', 'DO', 'DA', 'DOS', 'DAS', 'COM', 'C', 'NEW', 'PACKING', 'MIRRA', 'PROFESSIONAL', 'MVC', 'MAISON', 'VISAGE', 'THE', 'AND', 'IN',
+  // campanha (não descreve o produto)
+  'BLACK', 'NOVEMBER', 'FRIDAY',
+  // nome do tom da coloração: o número do tom (5.0, 7.1...) já identifica
+  'CASTANHO', 'LOURO', 'LOIRO', 'CLARO', 'ESCURO', 'MEDIO', 'MUITO', 'CLARISSIMO', 'EXTRA', 'PRETO', 'CINZA', 'ACINZENTADO', 'DOURADO', 'ACOBREADO', 'VERMELHO', 'MARROM', 'NATURAL'])
 
 const semAcento = (s: string) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 
