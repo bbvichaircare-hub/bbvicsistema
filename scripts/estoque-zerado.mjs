@@ -14,3 +14,9 @@ console.log(`\n=== KITS SEM ITENS CADASTRADOS (${kitsSemItens.length}) ===`); ki
 // Lista para conferir contagens (só produtos): id | codigo_fornecedor | estoque | nome
 console.log('\n=== LISTA PRODUTOS ===')
 prods.filter(p => p.ativo !== false).forEach(p => console.log(`${p.id}|${p.codigo_fornecedor || ''}|${Number(p.estoque) || 0}|${p.eh_kit ? 'KIT' : ''}|${p.nome}`))
+
+// Produtos ativos com preço de venda ou custo zerado (só dados de produtos)
+const dt = v => (v && v.toDate ? v.toDate().toISOString().slice(0, 16) : (v ? String(v).slice(0, 16) : '-'))
+const semPreco = prods.filter(p => p.ativo !== false && (!(Number(p.preco || p.preco_venda) > 0) || !(Number(p.preco_custo) > 0)))
+console.log(`\n=== SEM PRECO DE VENDA OU CUSTO (${semPreco.length}) === venda|custo|estoque|criado|alterado|campos|nome`)
+semPreco.sort((a, b) => (a.nome || '').localeCompare(b.nome || '')).forEach(p => console.log(`${Number(p.preco || p.preco_venda) || 0}|${Number(p.preco_custo) || 0}|${Number(p.estoque) || 0}|${dt(p.created_at || p.criado_em)}|${dt(p.updated_at)}|${Object.keys(p).filter(k => /orig|import|fonte/i.test(k)).map(k => k + '=' + String(p[k]).slice(0, 30)).join(',')}|${p.eh_kit ? 'KIT ' : ''}${p.nome}`))
