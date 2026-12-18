@@ -11,7 +11,7 @@ export type Permissao =
   | 'agenda' | 'estoque' | 'compras' | 'despesas' 
   | 'contas_pagar' | 'contas_receber' | 'relatorios' 
   | 'comissoes' | 'vendedores' | 'configuracoes' | 'caixa'
-  | 'quilometragem' | 'projetos' | 'crm'
+  | 'quilometragem' | 'projetos' | 'crm' | 'crm_vendas'
 
 export const TODAS_PERMISSOES: Permissao[] = [
   'dashboard', 'clientes', 'faturas', 'orcamentos',
@@ -39,7 +39,8 @@ export const LABEL_PERMISSOES: Record<Permissao, string> = {
   caixa: 'Caixa',
   quilometragem: 'Quilometragem',
   projetos: 'Projetos',
-  crm: 'CRM - Visitas'
+  crm: 'CRM - Visitas',
+  crm_vendas: 'CRM de Vendas'
 }
 
 // ----------------------------------------
@@ -137,6 +138,7 @@ export interface User {
   avatar_url?: string;
   comissao_percentual?: number;
   ver_todos_clientes?: boolean;
+  crm_vendas?: boolean;
   permissoes?: Permissao[];
   created_at?: Date;
   updated_at?: Date;

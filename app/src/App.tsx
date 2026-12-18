@@ -54,6 +54,7 @@ const Projetos = lazy(() => import("@/pages/Projetos").then(m => ({ default: m.P
 const ProjetoForm = lazy(() => import("@/pages/ProjetoForm").then(m => ({ default: m.ProjetoForm })))
 const ProjetoDetail = lazy(() => import("@/pages/ProjetoDetail").then(m => ({ default: m.ProjetoDetail })))
 const Crm = lazy(() => import("@/pages/Crm").then(m => ({ default: m.Crm })))
+const CrmVendas = lazy(() => import("@/pages/CrmVendas").then(m => ({ default: m.CrmVendas })))
 const Consignacao = lazy(() => import("@/pages/Consignacao").then(m => ({ default: m.Consignacao })))
 
 function LoadingScreen() {
@@ -90,6 +91,13 @@ function RequirePerm({ p, children }: { p: Permissao; children: ReactNode }) {
   if (!user || user.role !== 'personalizado' || temPermissao(p)) return <>{children}</>
   const destino = ORDEM_INICIO.find(([q]) => temPermissao(q))?.[1]
   return <Navigate to={destino && destino !== '/' ? destino : '/sem-acesso'} replace />
+}
+
+function RequireCrmVendas({ children }: { children: ReactNode }) {
+  const { user, temPermissao, loading } = useAuth()
+  if (loading) return <LoadingScreen />
+  if (user && temPermissao('crm_vendas')) return <>{children}</>
+  return <Navigate to="/" replace />
 }
 
 function SemAcesso() {
@@ -155,6 +163,9 @@ function App() {
 
             {/* CRM - Visitas a Salões */}
             <Route path="/crm" element={<RequirePerm p="crm"><Crm /></RequirePerm>} />
+
+            {/* CRM de Vendas (campanhas) — só admin ou quem tem a chave "CRM de vendas" */}
+            <Route path="/crm-vendas" element={<RequireCrmVendas><CrmVendas /></RequireCrmVendas>} />
 
             {/* Consignação */}
             <Route path="/consignacao" element={<RequireAdmin><Consignacao /></RequireAdmin>} />
