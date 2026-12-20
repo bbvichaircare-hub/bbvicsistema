@@ -11,6 +11,7 @@ import { toast } from 'sonner'
 import { ArrowLeft, Search, Trash2, Send, Save, FileText, Loader2, Percent, TrendingUp, Plus, Minus, FileDown, UserPlus, X } from 'lucide-react'
 import { gerarPDFOrcamento } from '@/lib/pdfUtils'
 import { v4 as uuidv4 } from 'uuid'
+import { buscaBate } from '@/lib/busca';
 
 interface Cliente { id?: string; nome: string; telefone?: string; email?: string; endereco?: string }
 interface Produto { id?: string; nome: string; preco_venda: number; preco_custo: number; descricao?: string }
@@ -261,11 +262,7 @@ export function EstimateForm() {
   }
 
   const clientesFiltrados = clientes.filter(c => c.nome.toLowerCase().includes(searchCliente.toLowerCase())).slice(0, 8)
-  const filteredProdutos = produtos.filter(p => {
-    const terms = searchProduto.toLowerCase().split(/\s+/).filter(Boolean);
-    const haystack = `${p.nome} ${p.descricao || ''}`.toLowerCase();
-    return terms.every(t => haystack.includes(t));
-  });
+  const filteredProdutos = produtos.filter(p => buscaBate(searchProduto, p.nome, p.descricao, (p as any).codigo));
 
   const addItem = (produto: Produto, qty = 1, obs = '', precoCustom?: number, kitComposicao?: any[]) => {
     const preco = precoCustom !== undefined ? precoCustom : produto.preco_venda;
@@ -525,7 +522,7 @@ export function EstimateForm() {
       })
       if (id) await updateDoc(doc(db, 'estimates', id), { status: 'aprovado', invoice_gerado: invoiceNumero })
       // Baixa de estoque (desmembra kits)
-      try { await baixarEstoqueFatura(novaFaturaRef.id, items, `Conversão orçamento → fatura ${invoiceNumero}`) } catch(e) { console.error('Erro deducao estoque:', e) }
+      try { await baixarEstoqueFatura(novaFaturaRef.id, items, `Conversão orçamento → fatura ${invoiceNumero}${(cliente?.nome || '').trim() ? ` (${(cliente?.nome || '').trim().split(/\s+/)[0]})` : ''}`) } catch(e) { console.error('Erro deducao estoque:', e) }
       toast.success(`Fatura ${invoiceNumero} criada!`)
       navigate('/invoices')
     } catch { toast.error('Erro ao converter') } finally { setSaving(false) }

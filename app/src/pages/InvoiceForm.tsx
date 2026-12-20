@@ -17,6 +17,7 @@ import { gerarPDFFatura } from '@/lib/pdfUtils';
 import type { Cliente, Produto, DocumentItem, Invoice } from '@/types';
 import { parseDataFlex, realinharDatasParcelas, valorEmAtraso } from '@/lib/faturas';
 import { HistoricoPagamentos } from '@/components/HistoricoPagamentos';
+import { buscaBate } from '@/lib/busca';
 
 interface VendedorOpt { uid: string; nome: string; comissao_percentual?: number }
 
@@ -559,13 +560,13 @@ export function InvoiceForm() {
         };
         await updateDoc(doc(db, 'invoices', id), updateData);
         // Cliente mudou o pedido: estoque passa a refletir a fatura final
-        if (estoqueJaBaixado) await ajustarEstoqueEdicao(itensAnteriores, items, `Fatura ${numero} alterada`);
+        if (estoqueJaBaixado) await ajustarEstoqueEdicao(itensAnteriores, items, `Fatura ${numero}${(cliente?.nome || '').trim() ? ` (${(cliente?.nome || '').trim().split(/\s+/)[0]})` : ''} alterada`);
       } else {
         const data: any = { ...buildInvoiceData('rascunho'), ...(liberacao ? { liberacao_atraso: liberacao } : {}) };
         const ref = await addDoc(collection(db, 'invoices'), data);
         await criarContaReceber(data, ref.id, numero);
         if (liberacao) import('@/lib/auditLog').then(({ logActivity }) => logActivity('Venda liberada com cliente em atraso', `Fatura ${numero} · ${cliente?.nome || ''} · ${liberacao.qtd_faturas} fatura(s) em atraso, ${formatCurrency(liberacao.valor_em_atraso)} · motivo: ${liberacao.motivo}`, 'fatura')).catch(() => {});
-        await baixarEstoqueFatura(ref.id, items, `Venda via fatura ${numero}`);
+        await baixarEstoqueFatura(ref.id, items, `Venda via fatura ${numero}${(cliente?.nome || '').trim() ? ` (${(cliente?.nome || '').trim().split(/\s+/)[0]})` : ''}`);
       }
       import('@/lib/auditLog').then(({ logActivity }) => logActivity(isEditing ? 'Fatura editada' : 'Fatura criada', `Fatura para cliente: ${cliente?.nome || ''}`, 'fatura')).catch(() => {});
       toast.success('Fatura salva!'); navigate('/invoices');
@@ -627,7 +628,7 @@ export function InvoiceForm() {
         };
         await updateDoc(doc(db, 'invoices', id), updateData);
         // Cliente mudou o pedido: estoque passa a refletir a fatura final
-        if (estoqueJaBaixado) await ajustarEstoqueEdicao(itensAnteriores, items, `Fatura ${numero} alterada`);
+        if (estoqueJaBaixado) await ajustarEstoqueEdicao(itensAnteriores, items, `Fatura ${numero}${(cliente?.nome || '').trim() ? ` (${(cliente?.nome || '').trim().split(/\s+/)[0]})` : ''} alterada`);
         invoiceDocId = id;
       } else {
         const data: any = { ...buildInvoiceData('enviado'), public_token: token, ...(liberacao ? { liberacao_atraso: liberacao } : {}) };
@@ -635,7 +636,7 @@ export function InvoiceForm() {
         invoiceDocId = ref.id;
         await criarContaReceber(data, ref.id, numero);
         if (liberacao) import('@/lib/auditLog').then(({ logActivity }) => logActivity('Venda liberada com cliente em atraso', `Fatura ${numero} · ${cliente?.nome || ''} · ${liberacao.qtd_faturas} fatura(s) em atraso, ${formatCurrency(liberacao.valor_em_atraso)} · motivo: ${liberacao.motivo}`, 'fatura')).catch(() => {});
-        await baixarEstoqueFatura(ref.id, items, `Venda via fatura ${numero}`);
+        await baixarEstoqueFatura(ref.id, items, `Venda via fatura ${numero}${(cliente?.nome || '').trim() ? ` (${(cliente?.nome || '').trim().split(/\s+/)[0]})` : ''}`);
       }
       const invoiceUrl = `${window.location.origin}/invoice/${invoiceDocId}`;
       const dataEnvio = new Date().toLocaleDateString('pt-BR');
@@ -779,11 +780,7 @@ export function InvoiceForm() {
   );
 
   const filteredClientes = clientes.filter(c => c.nome.toLowerCase().includes(searchCliente.toLowerCase()) || (c.telefone && c.telefone.includes(searchCliente)));
-  const filteredProdutos = produtos.filter(p => {
-    const terms = searchProduto.toLowerCase().split(/\s+/).filter(Boolean);
-    const haystack = `${p.nome} ${p.descricao || ''}`.toLowerCase();
-    return terms.every(t => haystack.includes(t));
-  });
+  const filteredProdutos = produtos.filter(p => buscaBate(searchProduto, p.nome, p.descricao, (p as any).codigo));
   const depositAmt = parseFloat(depositValue) || 0;
   const balanceDue = total - depositAmt;
 

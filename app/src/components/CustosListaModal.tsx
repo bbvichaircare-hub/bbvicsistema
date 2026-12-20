@@ -6,6 +6,7 @@ import * as XLSX from 'xlsx'
 import { X, Upload, Search, Download, Save } from 'lucide-react'
 import { tokens, similaridade } from '@/lib/matchProdutos'
 import { pareceKit } from '@/lib/custoKit'
+import { buscaBate } from '@/lib/busca';
 
 /**
  * Atualiza o CUSTO dos produtos a partir de uma lista de preços do fornecedor (Excel/CSV).
@@ -97,7 +98,7 @@ export function CustosListaModal({ produtos, onClose, onSaved }: Props) {
     if (filtro === 'venda' && !l.vendaDif) return false
     if (filtro === 'conferir' && !(l.item && l.score < ALTA)) return false
     if (filtro === 'sem' && l.item) return false
-    if (busca) { const b = busca.toLowerCase(); if (!String(l.p.nome).toLowerCase().includes(b)) return false }
+    if (busca && !buscaBate(busca, l.p.nome, l.p.codigo)) return false
     return true
   })
   const aAplicar = linhas.filter(l => l.aplicar && l.item && l.mudaCusto)
