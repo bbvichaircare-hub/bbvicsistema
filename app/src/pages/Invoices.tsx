@@ -8,7 +8,7 @@ import { movimentarEstoqueItens } from '@/lib/estoque'
 // kpiUtils usado via faturaAtrasada local (mais abrangente)
 import { formatCurrency } from '@/lib/utils'
 import { toast } from 'sonner'
-import { Plus, Search, FileText, Eye, CheckCircle, Loader2, Trash2, MessageCircle } from 'lucide-react'
+import { Plus, Search, FileText, Eye, CheckCircle, Loader2, Trash2, MessageCircle, Ban } from 'lucide-react'
 import type { Invoice } from '@/types'
 import { faturaEstaAtrasada, valorEmAtraso, ehParcelada, aplicarPagamentoEmParcela, saldoFatura, recebidoNoPeriodo, totalDevido } from '@/lib/faturas'
 
@@ -315,6 +315,53 @@ export function Invoices() {
     } finally {
       setDeleting(false)
     }
+  }
+
+  // Cancelar fatura: fica registrada como cancelada (não some) e o estoque que
+  // a venda baixou volta para o estoque. Marca estoque_devolvido para nunca devolver duas vezes.
+  const [cancelando, setCancelando] = useState<string | null>(null)
+  const handleCancelar = async (inv: Invoice) => {
+    if (!inv.id || inv.status === 'cancelado') return
+    const baixou = (inv as any).estoque_baixado === true && (inv as any).estoque_devolvido !== true
+    const pago = Number((inv as any).valor_pago) || 0
+    const aviso = `Cancelar a fatura ${inv.numero} de ${inv.cliente_nome}?\n\n` +
+      (baixou ? 'Os produtos desta fatura VOLTAM para o estoque.\n' : 'Esta fatura não tem baixa de estoque registrada: o estoque não muda.\n') +
+      (pago > 0 ? `\nAtenção: esta fatura tem ${formatCurrency(pago)} recebido. O valor recebido não é estornado automaticamente.\n` : '') +
+      '\nA fatura continua na lista com o status Cancelado.'
+    if (!window.confirm(aviso)) return
+    const motivo = (window.prompt('Motivo do cancelamento (obrigatório):') || '').trim()
+    if (!motivo) { toast.error('Cancelamento não feito: informe o motivo.'); return }
+    setCancelando(inv.id)
+    try {
+      const dados: any = {
+        status: 'cancelado',
+        status_antes_cancelamento: inv.status,
+        cancelado_em: Timestamp.now(),
+        cancelado_por_id: user?.uid || '',
+        cancelado_por_nome: (user as any)?.nome || '',
+        motivo_cancelamento: motivo,
+        updated_at: Timestamp.now(),
+      }
+      // Marca antes de mexer no estoque: se a tela fechar no meio, não devolve de novo
+      if (baixou) { dados.estoque_baixado = false; dados.estoque_devolvido = true }
+      await updateDoc(doc(db, 'invoices', inv.id), dados)
+      let msgEstoque = ''
+      if (baixou) {
+        const r = await movimentarEstoqueItens((inv as any).items || (inv as any).itens || [], 1, `Fatura ${inv.numero} cancelada — devolução`)
+        msgEstoque = r.falhas > 0 ? ' Parte do estoque não voltou: confira no Estoque.' : ` Estoque devolvido (${r.ok} produto(s)).`
+      }
+      const crSnap = await getDocs(query(collection(db, 'contas_receber'), where('invoice_id', '==', inv.id)))
+      for (const cr of crSnap.docs) {
+        if ((cr.data() as any).status !== 'recebido') await updateDoc(doc(db, 'contas_receber', cr.id), { status: 'cancelado', updated_at: Timestamp.now() })
+      }
+      import('@/lib/auditLog').then(({ logActivity }) => logActivity('Fatura cancelada', `Fatura ${inv.numero} · ${inv.cliente_nome} · motivo: ${motivo}${baixou ? ' · estoque devolvido' : ''}`, 'fatura')).catch(() => {})
+      setInvoices(prev => prev.map(i => i.id === inv.id ? { ...i, ...dados } as any : i))
+      if (msgEstoque.startsWith(' Parte')) toast.error('Fatura cancelada.' + msgEstoque)
+      else toast.success('Fatura cancelada.' + msgEstoque)
+    } catch (e: any) {
+      console.error('Erro ao cancelar:', e)
+      toast.error('Erro ao cancelar a fatura: ' + (e?.message || e))
+    } finally { setCancelando(null) }
   }
 
   const handleRegistrarParcial = async () => {
@@ -873,6 +920,9 @@ export function Invoices() {
                             Corrigir
                           </button>
                         )}
+                        {isAdmin && inv.status !== 'cancelado' && (<button disabled={cancelando === inv.id} onClick={() => handleCancelar(inv)} className="p-1.5 rounded-lg bg-gray-100 text-gray-500 hover:bg-gray-200" title="Cancelar fatura (devolve o estoque)">
+                          {cancelando === inv.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Ban className="w-4 h-4" />}
+                        </button>)}
                         {isAdmin && (<button onClick={() => setDeleteConfirm({ id: inv.id!, numero: inv.numero, cliente: inv.cliente_nome })} className="p-1.5 rounded-lg bg-red-50 text-red-400 hover:bg-red-100" title="Excluir fatura">
                           <Trash2 className="w-4 h-4" />
                         </button>)}
@@ -931,6 +981,9 @@ export function Invoices() {
                       <button onClick={() => navigate(`/invoices/${inv.id}/editar`)} className="p-2 rounded-lg bg-gray-100 text-gray-600">
                         <Eye className="w-4 h-4" />
                       </button>
+                      {isAdmin && inv.status !== 'cancelado' && (<button disabled={cancelando === inv.id} onClick={() => handleCancelar(inv)} className="p-2 rounded-lg bg-gray-100 text-gray-500" title="Cancelar fatura (devolve o estoque)">
+                        {cancelando === inv.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Ban className="w-4 h-4" />}
+                      </button>)}
                       {isAdmin && (<button onClick={() => setDeleteConfirm({ id: inv.id!, numero: inv.numero, cliente: inv.cliente_nome })} className="p-2 rounded-lg bg-red-50 text-red-400 hover:bg-red-100">
                         <Trash2 className="w-4 h-4" />
                       </button>)}
@@ -1362,7 +1415,7 @@ export function Invoices() {
             <label className="flex items-start gap-2 text-sm text-gray-700 bg-gray-50 rounded-xl p-3 mb-4">
               <input type="checkbox" className="mt-0.5" checked={devolverEstoque} onChange={e => setDevolverEstoque(e.target.checked)} />
               <span>Devolver os produtos desta fatura ao estoque
-                <span className="block text-xs text-gray-400">{invoices.find(i => i.id === deleteConfirm.id)?.estoque_baixado ? 'O estoque desta fatura foi baixado na venda.' : 'Fatura antiga: o sistema não sabe se o estoque foi baixado. Marque só se tiver certeza.'}</span>
+                <span className="block text-xs text-gray-400">{invoices.find(i => i.id === deleteConfirm.id)?.estoque_baixado ? 'O estoque desta fatura foi baixado na venda.' : (invoices.find(i => i.id === deleteConfirm.id) as any)?.estoque_devolvido ? 'O estoque desta fatura JÁ foi devolvido quando ela foi cancelada. Não marque.' : 'Fatura antiga: o sistema não sabe se o estoque foi baixado. Marque só se tiver certeza.'}</span>
               </span>
             </label>
             <p className="text-sm text-gray-600 mb-6">

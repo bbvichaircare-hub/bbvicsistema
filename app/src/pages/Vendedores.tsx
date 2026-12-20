@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import type { User, Permissao } from '@/types'
 import { TODAS_PERMISSOES, LABEL_PERMISSOES } from '@/types'
+import { CRM_VENDAS_LIBERADO } from '@/lib/crmPonte'
 
 interface VendedorStats { totalVendas: number; totalComissoes: number; quantidadeFaturas: number }
 
@@ -803,7 +804,7 @@ export function Vendedores() {
                 </button>
               </div>
               {/* CRM de Vendas */}
-              <div className="flex items-center justify-between p-3 bg-rose-50 border border-rose-200 rounded-xl">
+              {CRM_VENDAS_LIBERADO && <div className="flex items-center justify-between p-3 bg-rose-50 border border-rose-200 rounded-xl">
                 <div>
                   <p className="text-sm font-medium text-rose-900">CRM de Vendas</p>
                   <p className="text-xs text-rose-700">Usa o CRM de campanhas com a própria lista de clientes</p>
@@ -815,7 +816,7 @@ export function Vendedores() {
                 >
                   <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${editForm.crm_vendas ? 'translate-x-6' : 'translate-x-1'}`} />
                 </button>
-              </div>
+              </div>}
               {/* Tipo de Acesso */}
               <div>
                 <label className={labelCls}>Tipo de Acesso</label>

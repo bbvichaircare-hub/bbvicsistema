@@ -52,7 +52,7 @@ export function ContasReceber() {
         }
         return c
       })
-      setContas(atualizadas.filter((c: any) => !['recebido', 'pago'].includes(c.status)))
+      setContas(atualizadas.filter((c: any) => !['recebido', 'pago', 'cancelado'].includes(c.status)))
     } catch {
       toast.error('Erro ao carregar contas a receber')
     } finally { setLoading(false) }

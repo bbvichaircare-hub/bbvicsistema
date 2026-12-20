@@ -8,6 +8,7 @@ import {
 import { useAuth } from '@/contexts/AuthContext';
 import type { Permissao } from '@/types';
 import { cn } from '@/lib/utils';
+import { CRM_VENDAS_LIBERADO } from '@/lib/crmPonte';
 import { useState } from 'react';
 
 interface SidebarProps {
@@ -94,7 +95,7 @@ export function Sidebar({ isOpen, onClose, isMobile }: SidebarProps) {
       {/* Navegação */}
       <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-0.5">
         {/* Vendor items (visible to all) */}
-        {vendorItems.filter(i => isAdmin || (!i.soAdmin && (!i.perm || temPermissao(i.perm)))).map(item => <Item key={item.path} {...item} />)}
+        {vendorItems.filter(i => i.perm !== 'crm_vendas' || CRM_VENDAS_LIBERADO).filter(i => isAdmin || (!i.soAdmin && (!i.perm || temPermissao(i.perm)))).map(item => <Item key={item.path} {...item} />)}
 
         {/* Admin-only items */}
         {isAdmin && (

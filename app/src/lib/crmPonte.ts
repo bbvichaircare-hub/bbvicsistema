@@ -13,6 +13,10 @@ import {
 } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
 
+// Enquanto o CRM de vendas não estiver com os dados importados e testado, o menu e a
+// chave no cadastro ficam escondidos (a página /crm-vendas existe, mas ninguém chega nela pelo menu).
+export const CRM_VENDAS_LIBERADO = false
+
 export interface CrmUsuario {
   uid: string
   nome: string
