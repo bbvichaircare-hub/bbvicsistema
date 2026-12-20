@@ -3,11 +3,12 @@ import {
   LayoutDashboard, Users, Package, Receipt, Settings, UserCircle,
   LogOut, Shield, ClipboardList, X, BarChart3,
   Calculator, Percent, TrendingDown,
-  TrendingUp, ShoppingCart, Calendar, Store, PackageCheck
+  TrendingUp, ShoppingCart, Calendar, Store, PackageCheck, Megaphone
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Permissao } from '@/types';
 import { cn } from '@/lib/utils';
+import { CRM_VENDAS_LIBERADO } from '@/lib/crmPonte';
 import { useState } from 'react';
 
 interface SidebarProps {
@@ -25,6 +26,7 @@ const vendorItems: { path: string; icon: any; label: string; perm?: Permissao; s
   { path: '/invoices',   icon: Receipt,         label: 'Faturas',       perm: 'faturas' },
   { path: '/agenda',     icon: Calendar,        label: 'Agenda',        perm: 'agenda' },
   { path: '/produtos',   icon: Package,         label: 'Produtos',      soAdmin: true },
+  { path: '/crm-vendas', icon: Megaphone,       label: 'CRM de Vendas', perm: 'crm_vendas' },
   { path: '/crm',        icon: Store,           label: 'CRM - Visitas', perm: 'crm' },
 ];
 
@@ -53,7 +55,7 @@ export function Sidebar({ isOpen, onClose, isMobile }: SidebarProps) {
   };
 
   const Item = ({ path, icon: Icon, label }: typeof vendorItems[0]) => {
-    const active = path === '/' ? location.pathname === '/' : location.pathname.startsWith(path);
+    const active = path === '/' ? location.pathname === '/' : (location.pathname === path || location.pathname.startsWith(path + '/'));
     return (
       <NavLink
         to={path}
@@ -93,7 +95,7 @@ export function Sidebar({ isOpen, onClose, isMobile }: SidebarProps) {
       {/* Navegação */}
       <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-0.5">
         {/* Vendor items (visible to all) */}
-        {vendorItems.filter(i => isAdmin || (!i.soAdmin && (!i.perm || temPermissao(i.perm)))).map(item => <Item key={item.path} {...item} />)}
+        {vendorItems.filter(i => i.perm !== 'crm_vendas' || CRM_VENDAS_LIBERADO).filter(i => isAdmin || (!i.soAdmin && (!i.perm || temPermissao(i.perm)))).map(item => <Item key={item.path} {...item} />)}
 
         {/* Admin-only items */}
         {isAdmin && (

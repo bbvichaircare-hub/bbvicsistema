@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import type { User, Permissao } from '@/types'
 import { TODAS_PERMISSOES, LABEL_PERMISSOES } from '@/types'
+import { CRM_VENDAS_LIBERADO } from '@/lib/crmPonte'
 
 interface VendedorStats { totalVendas: number; totalComissoes: number; quantidadeFaturas: number }
 
@@ -33,6 +34,7 @@ interface EditForm {
   role: 'vendedor' | 'personalizado'
   permissoes: Permissao[]
   ver_todos_clientes: boolean
+  crm_vendas: boolean
 }
 const fmt = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
@@ -194,7 +196,7 @@ export function Vendedores() {
   const [form, setForm] = useState<FormData>(emptyForm)
   const [editForm, setEditForm] = useState<EditForm>({
     nome: '', telefone: '', email: '', comissao_percentual: 10,
-    role: 'vendedor', permissoes: [], ver_todos_clientes: false
+    role: 'vendedor', permissoes: [], ver_todos_clientes: false, crm_vendas: false
   })
   const [showPwd, setShowPwd] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -283,6 +285,7 @@ export function Vendedores() {
         role: editForm.role,
         permissoes: editForm.role === 'personalizado' ? editForm.permissoes : undefined,
         ver_todos_clientes: editForm.ver_todos_clientes,
+        crm_vendas: editForm.crm_vendas,
       })
       setEditingUser(null)
       fetchVendedores()
@@ -346,6 +349,7 @@ export function Vendedores() {
       role: (v.role === 'personalizado' ? 'personalizado' : 'vendedor') as 'vendedor' | 'personalizado',
       permissoes: v.permissoes || [],
       ver_todos_clientes: v.ver_todos_clientes === true,
+      crm_vendas: v.crm_vendas === true,
     })
     setEditingUser(v)
   }
@@ -799,6 +803,20 @@ export function Vendedores() {
                   <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${editForm.ver_todos_clientes ? 'translate-x-6' : 'translate-x-1'}`} />
                 </button>
               </div>
+              {/* CRM de Vendas */}
+              {CRM_VENDAS_LIBERADO && <div className="flex items-center justify-between p-3 bg-rose-50 border border-rose-200 rounded-xl">
+                <div>
+                  <p className="text-sm font-medium text-rose-900">CRM de Vendas</p>
+                  <p className="text-xs text-rose-700">Usa o CRM de campanhas com a própria lista de clientes</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditForm(f => ({ ...f, crm_vendas: !f.crm_vendas }))}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${editForm.crm_vendas ? 'bg-rose-700' : 'bg-gray-300'}`}
+                >
+                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${editForm.crm_vendas ? 'translate-x-6' : 'translate-x-1'}`} />
+                </button>
+              </div>}
               {/* Tipo de Acesso */}
               <div>
                 <label className={labelCls}>Tipo de Acesso</label>

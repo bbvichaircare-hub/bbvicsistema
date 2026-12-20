@@ -72,6 +72,7 @@ const convertToUser = (firebaseUser: FirebaseUser, userData: any): User => {
     comissao_percentual: userData.comissao_percentual || 10,
     permissoes: userData.permissoes || null,
     ver_todos_clientes: userData.ver_todos_clientes === true,
+    crm_vendas: userData.crm_vendas === true,
     created_at: userData.created_at?.toDate() || new Date(),
     updated_at: userData.updated_at?.toDate(),
     created_by: userData.created_by,
@@ -364,6 +365,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const temPermissao = (p: Permissao): boolean => {
     if (!user) return false
     if (user.role === 'admin') return true
+    // CRM de vendas: só quem foi habilitado no cadastro (chave própria, vale para qualquer tipo)
+    if (p === 'crm_vendas') return user.crm_vendas === true
     // "Personalizado": só o que foi marcado no cadastro
     if (user.role === 'personalizado') return (user.permissoes || []).includes(p)
     // Vendedor: o que já aparecia no menu de vendedor

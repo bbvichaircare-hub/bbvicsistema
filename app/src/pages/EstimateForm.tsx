@@ -366,7 +366,17 @@ export function EstimateForm() {
     created_at: Timestamp.now(),
   })
 
-  const handleSave = async () => {
+
+  // Trava contra clique duplo: o botão só fica desabilitado depois da conferência
+  // de estoque (que é assíncrona), então dois cliques rápidos gravavam duas vezes.
+  const travaRef = useRef(false);
+  const comTrava = async (fn: () => Promise<void>) => {
+    if (travaRef.current) return;
+    travaRef.current = true;
+    try { await fn(); } finally { travaRef.current = false; }
+  };
+  const handleSave = () => comTrava(handleSaveInterno)
+  const handleSaveInterno = async () => {
     if (!cliente) { toast.error('Selecione um cliente'); return }
     if (items.length === 0) { toast.error('Adicione pelo menos um item'); return }
     setSaving(true)
@@ -406,7 +416,8 @@ export function EstimateForm() {
     } catch { toast.error('Erro ao salvar') } finally { setSaving(false) }
   }
 
-  const handleSend = async () => {
+  const handleSend = () => comTrava(handleSendInterno)
+  const handleSendInterno = async () => {
     if (!cliente) { toast.error('Selecione um cliente'); return }
     if (items.length === 0) { toast.error('Adicione pelo menos um item'); return }
     if (!cliente.telefone) {
@@ -477,13 +488,20 @@ export function EstimateForm() {
     } catch { toast.error('Erro ao enviar') } finally { setSaving(false) }
   }
 
-  const handleConvertToInvoice = async () => {
+  const handleConvertToInvoice = () => comTrava(converterInterno)
+  const converterInterno = async () => {
     if (!cliente) { toast.error('Salve o orçamento primeiro'); return }
     if (items.length === 0) { toast.error('Adicione pelo menos um item'); return }
     if (!(await conferirEstoqueAntesDeVender(items))) return
     if (!confirm(`Converter orçamento ${numero} em fatura?`)) return
     setSaving(true)
     try {
+      // Não gera segunda fatura se este orçamento já foi convertido
+      if (id) {
+        const atual = await getDoc(doc(db, 'estimates', id))
+        const jaGerada = atual.exists() ? (atual.data() as any).invoice_gerado : ''
+        if (jaGerada && !confirm(`Este orçamento já virou a fatura ${jaGerada}. Gerar OUTRA fatura (e baixar o estoque de novo)?`)) return
+      }
       const invoiceNumero = `INV-${Date.now()}`
       const novaFaturaRef = await addDoc(collection(db, 'invoices'), {
         numero: invoiceNumero,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import {
@@ -504,7 +504,17 @@ export function InvoiceForm() {
     } catch (e) { console.error('Erro conta a receber:', e); }
   };
 
-  const handleSave = async () => {
+
+  // Trava contra clique duplo: o botão só fica desabilitado depois da conferência
+  // de estoque (que é assíncrona), então dois cliques rápidos gravavam duas vezes.
+  const travaRef = useRef(false);
+  const comTrava = async (fn: () => Promise<void>) => {
+    if (travaRef.current) return;
+    travaRef.current = true;
+    try { await fn(); } finally { travaRef.current = false; }
+  };
+  const handleSave = () => comTrava(handleSaveInterno);
+  const handleSaveInterno = async () => {
     if (!cliente) { toast.error('Selecione um cliente'); return; }
     if (items.length === 0) { toast.error('Adicione pelo menos um item'); return; }
     const liberacao = liberarClienteEmAtraso();
@@ -566,7 +576,8 @@ export function InvoiceForm() {
     finally { setSaving(false); }
   };
 
-  const handleSend = async () => {
+  const handleSend = () => comTrava(handleSendInterno);
+  const handleSendInterno = async () => {
     if (!cliente) { toast.error('Selecione um cliente'); return; }
     if (items.length === 0) { toast.error('Adicione pelo menos um item'); return; }
     if (!cliente.telefone) { toast.error('Cliente não tem número de telefone cadastrado'); return; }

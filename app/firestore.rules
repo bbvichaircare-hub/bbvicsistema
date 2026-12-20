@@ -659,6 +659,40 @@ service cloud.firestore {
     }
 
     // ============================================
+    // CRM DE VENDAS (campanhas) — coleções crm_*
+    // Admin vê e altera tudo (inclusive valores em crm_fin).
+    // Quem tem a chave "CRM de Vendas" (users.crm_vendas == true) usa só a
+    // própria lista (crm_data/users/<uid>), os leads e lê campanhas/config.
+    // ============================================
+    function temCrmVendas() {
+      return isAdmin() || (
+        isUserActive() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('crm_vendas', false) == true
+      );
+    }
+
+    match /crm_clientes/{id} { allow read, write: if isAdmin(); }
+    match /crm_fin/{id} { allow read, write: if isAdmin(); }
+    match /crm_importacoes/{id} { allow read, write: if isAdmin(); }
+    match /crm_vinculos/{id} { allow read, write: if isAdmin(); }
+    match /crm_campanhas/{id} {
+      allow read: if temCrmVendas();
+      allow write: if isAdmin();
+    }
+    match /crm_config/{id} {
+      allow read: if temCrmVendas();
+      allow write: if isAdmin();
+    }
+    match /crm_leads/{id} { allow read, write: if temCrmVendas(); }
+    match /crm_equipe/{uid} {
+      allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid && temCrmVendas());
+      allow write: if isAdmin() || (request.auth != null && request.auth.uid == uid && temCrmVendas());
+    }
+    match /crm_data/users/{uid}/{id} {
+      allow read, write: if isAdmin() || (request.auth != null && request.auth.uid == uid && temCrmVendas());
+    }
+
+    // ============================================
     // PORTAL DO CLIENTE (acesso sem login, por email)
     // ============================================
 
