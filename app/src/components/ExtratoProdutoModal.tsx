@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { collection, getDocs, query, where } from 'firebase/firestore';
+import type { ReactNode } from 'react';
 import { db } from '@/lib/firebase';
 import { X, AlertTriangle, Download } from 'lucide-react';
 import * as XLSX from 'xlsx';
@@ -46,6 +47,7 @@ const variacao = (m: Mov): number => {
 export function ExtratoProdutoModal({ produto, onClose }: { produto: { id: string; nome: string; estoque?: number }; onClose: () => void }) {
   const [movs, setMovs] = useState<Mov[] | null>(null);
   const [erro, setErro] = useState('');
+  const [nomes, setNomes] = useState<Record<string, string>>({});
 
   useEffect(() => {
     getDocs(query(collection(db, 'movimentos_estoque'), where('produto_id', '==', produto.id)))
@@ -53,6 +55,15 @@ export function ExtratoProdutoModal({ produto, onClose }: { produto: { id: strin
         const lista = snap.docs.map(d => ({ id: d.id, ...(d.data() as any) })) as Mov[];
         lista.sort((a, b) => (quando(b)?.getTime() || 0) - (quando(a)?.getTime() || 0));
         setMovs(lista);
+        // Movimentos antigos só têm o número da fatura: busca o primeiro nome do cliente
+        const nums = Array.from(new Set(lista.flatMap(m => String(m.observacao || '').match(/INV-[\w-]+/g) || [])));
+        const mapa: Record<string, string> = {};
+        const lotes: string[][] = [];
+        for (let i = 0; i < nums.length; i += 30) lotes.push(nums.slice(i, i + 30));
+        Promise.all(lotes.map(l => getDocs(query(collection(db, 'invoices'), where('numero', 'in', l))).then(sn => sn.docs.forEach(d => {
+          const x = d.data() as any; const pn = String(x.cliente_nome || '').trim().split(/\s+/)[0];
+          if (x.numero && pn) mapa[x.numero] = pn;
+        })))).then(() => setNomes(mapa)).catch(() => {});
       })
       .catch(e => { console.error(e); setErro('Não foi possível carregar o extrato.'); });
   }, [produto.id]);
@@ -67,6 +78,24 @@ export function ExtratoProdutoModal({ produto, onClose }: { produto: { id: strin
   const duplicados = (movs || []).filter(m => contagem[chave(m)] > 1).length;
 
   const fmt = (d: Date | null) => d ? d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+  // Mostra "INV-123 (Maria)" quando a observação ainda não traz o nome
+  const obsComNome = (o?: string): string => String(o || '').replace(/(INV-[\w-]+)(?! \()/g, (n) => nomes[n] ? `${n} (${nomes[n]})` : n);
+
+  // Saldo que já existia antes do primeiro registro (estoque lançado no sistema)
+  const maisAntigo = movs && movs.length ? movs[movs.length - 1] : null;
+  const saldoInicial: number | null = movs === null ? null
+    : maisAntigo ? (typeof maisAntigo.estoque_antes === 'number' ? maisAntigo.estoque_antes : null)
+    : (produto.estoque ?? 0);
+  const linhaInicial: ReactNode = saldoInicial !== null && saldoInicial !== 0 ? (
+    <tr className="bg-gray-50">
+      <td className="px-2 py-2 text-gray-500 whitespace-nowrap align-top">{maisAntigo ? `antes de ${fmt(quando(maisAntigo))}` : '—'}</td>
+      <td className="px-2 py-2 align-top"><span className="text-xs px-2 py-0.5 rounded-full bg-gray-200 text-gray-700">Saldo inicial</span><p className="sm:hidden text-[11px] text-gray-500 mt-1">Estoque lançado no sistema</p></td>
+      <td className="px-2 py-2 text-center text-gray-400 align-top">—</td>
+      <td className="px-2 py-2 text-center whitespace-nowrap align-top"><b>{saldoInicial}</b></td>
+      <td className="px-2 py-2 text-xs text-gray-500 hidden sm:table-cell align-top">Estoque lançado no sistema (antes do primeiro movimento registrado)</td>
+    </tr>
+  ) : null;
+
 
   const exportar = () => {
     const linhas = (movs || []).map(m => ({
@@ -75,7 +104,7 @@ export function ExtratoProdutoModal({ produto, onClose }: { produto: { id: strin
       Movimento: variacao(m),
       'Estoque antes': m.estoque_antes ?? '',
       'Estoque depois': m.estoque_depois ?? '',
-      Observação: m.observacao || '',
+      Observação: obsComNome(m.observacao),
       Suspeito: contagem[chave(m)] > 1 ? 'possível duplicado' : '',
     }));
     const wb = XLSX.utils.book_new();
@@ -110,7 +139,7 @@ export function ExtratoProdutoModal({ produto, onClose }: { produto: { id: strin
         <div className="overflow-auto p-2 sm:p-3">
           {erro && <p className="text-sm text-red-600 p-4">{erro}</p>}
           {!erro && movs === null && <p className="text-sm text-gray-500 p-4">Carregando…</p>}
-          {movs && movs.length === 0 && <p className="text-sm text-gray-500 p-4">Nenhum movimento registrado para este produto.</p>}
+          {movs && movs.length === 0 && <p className="text-sm text-gray-500 p-4">Nenhum movimento registrado para este produto. O estoque atual ({produto.estoque ?? 0}) foi lançado direto no cadastro.</p>}
           {movs && movs.length > 0 && (
             <table className="w-full text-sm">
               <thead>
@@ -129,13 +158,14 @@ export function ExtratoProdutoModal({ produto, onClose }: { produto: { id: strin
                   return (
                     <tr key={m.id} className={susp ? 'bg-amber-50' : ''}>
                       <td className="px-2 py-2 text-gray-600 whitespace-nowrap align-top">{fmt(quando(m))}{susp && <AlertTriangle className="inline w-3 h-3 ml-1 text-amber-600" />}</td>
-                      <td className="px-2 py-2 align-top"><span className={`text-xs px-2 py-0.5 rounded-full ${tipoCls[m.tipo] || 'bg-gray-100 text-gray-600'}`}>{tipoLabel[m.tipo] || m.tipo}</span>{m.observacao && <p className="sm:hidden text-[11px] text-gray-500 mt-1">{m.observacao}</p>}</td>
+                      <td className="px-2 py-2 align-top"><span className={`text-xs px-2 py-0.5 rounded-full ${tipoCls[m.tipo] || 'bg-gray-100 text-gray-600'}`}>{tipoLabel[m.tipo] || m.tipo}</span>{m.observacao && <p className="sm:hidden text-[11px] text-gray-500 mt-1">{obsComNome(m.observacao)}</p>}</td>
                       <td className={`px-2 py-2 text-center font-bold align-top ${v > 0 ? 'text-green-600' : v < 0 ? 'text-red-600' : 'text-gray-400'}`}>{v > 0 ? `+${v}` : v}</td>
                       <td className="px-2 py-2 text-center text-gray-600 whitespace-nowrap align-top">{m.estoque_antes ?? '?'} → <b>{m.estoque_depois ?? '?'}</b></td>
-                      <td className="px-2 py-2 text-xs text-gray-500 hidden sm:table-cell align-top">{m.observacao || '—'}</td>
+                      <td className="px-2 py-2 text-xs text-gray-500 hidden sm:table-cell align-top">{obsComNome(m.observacao) || '—'}</td>
                     </tr>
                   );
                 })}
+                {linhaInicial}
               </tbody>
             </table>
           )}

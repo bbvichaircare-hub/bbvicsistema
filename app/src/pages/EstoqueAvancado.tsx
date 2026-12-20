@@ -17,6 +17,7 @@ import { CustosListaModal } from '@/components/CustosListaModal';
 import { CustoKitsModal } from '@/components/CustoKitsModal';
 import { ExtratoProdutoModal } from '@/components/ExtratoProdutoModal';
 import { vendidosPorProduto, minimoUmMes, ehKitConfigurado } from '@/lib/vendasProduto';
+import { buscaBate } from '@/lib/busca';
 
 interface ProdutoForm {
   nome: string
@@ -218,7 +219,13 @@ export function EstoqueAvancado() {
         }
         toast.success('Produto atualizado!');
       } else {
-        await addDoc(collection(db, 'produtos'), { ...data, created_at: Timestamp.now() });
+        const novo = await addDoc(collection(db, 'produtos'), { ...data, created_at: Timestamp.now() });
+        if (novoEstoque > 0) {
+          await addDoc(collection(db, 'movimentos_estoque'), {
+            produto_id: novo.id, produto_nome: data.nome || '', tipo: 'entrada', quantidade: novoEstoque,
+            estoque_antes: 0, estoque_depois: novoEstoque, observacao: 'Estoque inicial (cadastro do produto)', created_at: Timestamp.now(),
+          }).catch(() => {});
+        }
         toast.success('Produto criado!');
       }
       setShowModal(false);
@@ -458,7 +465,8 @@ export function EstoqueAvancado() {
       if (criaveis.length > 0 && window.confirm(`${criaveis.length} produto(s) da planilha não existem no sistema:\n${criaveis.slice(0, 10).map(r => '• ' + r[COL.nome!]).join('\n')}${criaveis.length > 10 ? '\n…' : ''}\n\nCriar como produtos novos?`)) {
         for (const r of criaveis) {
           const venda = num(r[COL.venda!]), custo = COL.custo ? num(r[COL.custo]) : 0
-          await addDoc(collection(db, 'produtos'), {
+          const estoqueIni = COL.estoque ? Math.round(num(r[COL.estoque])) : 0
+          const novo = await addDoc(collection(db, 'produtos'), {
             nome: String(r[COL.nome!]).trim(), categoria: COL.categoria ? String(r[COL.categoria] || '').trim() : '',
             preco: venda, preco_venda: venda, preco_custo: custo,
             estoque: COL.estoque ? Math.round(num(r[COL.estoque])) : 0,
@@ -466,6 +474,12 @@ export function EstoqueAvancado() {
             unidade: COL.unidade ? String(r[COL.unidade] || 'un').trim() : 'un',
             ativo: true, admin_id: user?.uid, created_at: Timestamp.now(), updated_at: Timestamp.now(),
           })
+          if (estoqueIni > 0) {
+            await addDoc(collection(db, 'movimentos_estoque'), {
+              produto_id: novo.id, produto_nome: String(r[COL.nome!]).trim(), tipo: 'entrada', quantidade: estoqueIni,
+              estoque_antes: 0, estoque_depois: estoqueIni, observacao: `Estoque inicial — importação de planilha (${file.name})`, created_at: Timestamp.now(),
+            }).catch(() => {})
+          }
           criados++
         }
       }
@@ -478,13 +492,13 @@ export function EstoqueAvancado() {
   };
 
   const filtered = produtos
-    .filter(p => p.nome.toLowerCase().includes(search.toLowerCase()) || p.categoria?.toLowerCase().includes(search.toLowerCase()))
+    .filter(p => buscaBate(search, p.nome, p.categoria, (p as any).codigo))
     .sort((a, b) => sortAZ ? (a.nome || '').localeCompare(b.nome || '', 'pt-BR', { sensitivity: 'base' }) : 0);
   const baixoEstoque = filtered.filter(p => (p.estoque||0) <= (p.estoque_minimo||0));
 
   const movimentosFiltrados = movimentos.filter(m => {
     const matchTipo = filtroMovTipo === 'todos' || m.tipo === filtroMovTipo;
-    const matchProd = !filtroMovProduto || m.produto_nome.toLowerCase().includes(filtroMovProduto.toLowerCase());
+    const matchProd = buscaBate(filtroMovProduto, m.produto_nome);
     return matchTipo && matchProd;
   });
 

@@ -16,6 +16,7 @@ import {
   registrarVendaConsignacao, devolverConsignacao, excluirConsignacao,
 } from '@/services/consignmentService'
 import { gerarPDFReciboConsignacao } from '@/lib/pdfUtils'
+import { buscaBate } from '@/lib/busca';
 
 const TIPO_LABEL: Record<ConsignacaoMovimento['tipo'], string> = {
   entrega: 'Entrega',
@@ -91,7 +92,7 @@ export function Consignacao() {
   const filtrados = useMemo(() => {
     if (!search.trim()) return itens
     const s = search.toLowerCase()
-    return itens.filter(i => i.cliente_nome.toLowerCase().includes(s) || i.produto_nome.toLowerCase().includes(s))
+    return itens.filter(i => i.cliente_nome.toLowerCase().includes(s) || buscaBate(s, i.produto_nome))
   }, [itens, search])
 
   const agrupadoPorCliente = useMemo(() => {
@@ -134,7 +135,7 @@ export function Consignacao() {
   const produtosFiltradosEntrega = useMemo(() => {
     if (!searchProdutoEntrega.trim()) return []
     const s = searchProdutoEntrega.toLowerCase()
-    return produtos.filter(p => p.nome.toLowerCase().includes(s) && !entregaItens.some(i => i.produto_id === p.id)).slice(0, 8)
+    return produtos.filter(p => buscaBate(s, p.nome, (p as any).codigo) && !entregaItens.some(i => i.produto_id === p.id)).slice(0, 8)
   }, [produtos, searchProdutoEntrega, entregaItens])
 
   const abrirModalEntrega = (clientePreSelecionado?: Cliente) => {

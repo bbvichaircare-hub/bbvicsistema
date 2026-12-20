@@ -11,6 +11,7 @@ import { formatCurrency } from '@/lib/utils'
 import { toast } from 'sonner'
 import { Plus, Search, Package, Edit, Trash2 } from 'lucide-react'
 import type { Produto } from '@/types'
+import { buscaBate } from '@/lib/busca';
 
 export function Produtos() {
   const navigate = useNavigate()
@@ -68,10 +69,7 @@ export function Produtos() {
     }
   }
 
-  const filteredProdutos = produtos.filter(p =>
-    p.nome.toLowerCase().includes(search.toLowerCase()) ||
-    p.categoria?.toLowerCase().includes(search.toLowerCase())
-  )
+  const filteredProdutos = produtos.filter(p => buscaBate(search, p.nome, p.categoria, (p as any).codigo))
 
   if (loading) {
     return (

@@ -6,6 +6,7 @@ import { db } from '@/lib/firebase'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { toast } from 'sonner'
 import { Plus, Search, Trash2, ShoppingCart, Loader2, ArrowLeft, Package, Building2, CheckCircle, Edit2, AlertCircle, FileText, X, Check, HelpCircle } from 'lucide-react'
+import { buscaBate } from '@/lib/busca';
 
 interface ProdutoEstoque {
   id: string
@@ -103,9 +104,7 @@ export function Compras() {
     } catch { console.error('Erro ao carregar produtos') }
   }
 
-  const produtosFiltrados = produtos.filter(p =>
-    p.nome.toLowerCase().includes(searchProduto.toLowerCase())
-  ).slice(0, 8)
+  const produtosFiltrados = produtos.filter(p => buscaBate(searchProduto, p.nome, (p as any).codigo)).slice(0, 8)
 
   const addProduto = (produto: ProdutoEstoque) => {
     const existente = items.find(i => i.produto_id === produto.id)
@@ -440,7 +439,8 @@ export function Compras() {
             quantidade: item.quantidade,
             estoque_antes: qtdAtual,
             estoque_depois: novaQtd,
-            observacao: `Compra ${numero} — ${fornecedor}`,
+            observacao: `Compra — ${fornecedor || 'fornecedor não informado'}${numeroNota ? ` · Nota ${numeroNota}` : ''} (${numero})`,
+            fornecedor, numero_nota: numeroNota,
             created_at: Timestamp.now(),
           })
         } catch (e) {
@@ -955,13 +955,13 @@ export function Compras() {
                               />
                               {match.buscaManual.length > 1 && (
                                 <div className="absolute top-full left-0 right-0 z-30 bg-white border border-gray-200 rounded-xl shadow-lg mt-1 max-h-36 overflow-y-auto">
-                                  {produtos.filter(p => p.nome.toLowerCase().includes(match.buscaManual.toLowerCase())).slice(0, 6).map(p => (
+                                  {produtos.filter(p => buscaBate(match.buscaManual, p.nome, (p as any).codigo)).slice(0, 6).map(p => (
                                     <button key={p.id} onClick={() => setPdfMatches(prev => prev.map((m, i) => i === idx ? { ...m, produtoSelecionado: p, decisao: 'confirmar', buscaManual: '' } : m))}
                                       className="w-full px-3 py-2 text-left text-sm hover:bg-gray-50 text-gray-800">
                                       {p.nome}
                                     </button>
                                   ))}
-                                  {produtos.filter(p => p.nome.toLowerCase().includes(match.buscaManual.toLowerCase())).length === 0 && (
+                                  {produtos.filter(p => buscaBate(match.buscaManual, p.nome, (p as any).codigo)).length === 0 && (
                                     <p className="px-3 py-2 text-xs text-gray-400">Nenhum produto encontrado</p>
                                   )}
                                 </div>

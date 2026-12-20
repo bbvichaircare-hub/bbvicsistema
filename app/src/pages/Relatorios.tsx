@@ -12,6 +12,7 @@ import {
   Receipt, Download, BarChart2, AlertCircle, Activity, Truck,
   ShoppingCart, Award, Target, User, Search, Filter, FileText, ChevronDown, ChevronRight, X, CreditCard, ShoppingBag
 } from 'lucide-react'
+import { buscaBate } from '@/lib/busca';
 
 const ymdL = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`
 const fmt = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits:2, maximumFractionDigits:2 })}`
@@ -2111,7 +2112,7 @@ export function Relatorios() {
             })
             const produtosList = Object.entries(produtosMap).sort((a,b)=>b[1].receita-a[1].receita)
             const filtrado = produtoFiltro.length > 1
-              ? produtosList.filter(([nome])=>nome.toLowerCase().includes(produtoFiltro.toLowerCase()))
+              ? produtosList.filter(([nome])=>buscaBate(produtoFiltro, nome))
               : produtosList
             const totalGeralReceita = filtrado.reduce((s,[,v])=>s+v.receita,0)
             const totalGeralQtd = filtrado.reduce((s,[,v])=>s+v.qtd,0)

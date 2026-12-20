@@ -4,6 +4,7 @@ import { ref, uploadBytes, getDownloadURL } from 'firebase/storage'
 import { db, storage } from '@/lib/firebase'
 import { toast } from 'sonner'
 import { X, Upload, FileText, Plus, Trash2, Loader2, Package, TrendingUp, ChevronRight } from 'lucide-react'
+import { buscaBate } from '@/lib/busca';
 
 interface ItemCompra {
   produto_id: string
@@ -263,11 +264,14 @@ export function CompraFornecedorModal({ onClose, onSaved }: Props) {
           })
 
           // 3. Log movimento
-          await addDoc(collection(db, 'estoque_movimentos'), {
+          await addDoc(collection(db, 'movimentos_estoque'), {
             produto_id: item.produto_id,
             produto_nome: item.produto_nome,
             tipo: 'entrada',
             quantidade: item.quantidade,
+            estoque_antes: estoqueAtual,
+            estoque_depois: novoQtd,
+            observacao: `Compra — ${fornecedor || 'fornecedor não informado'}${numeroNota ? ` · Nota ${numeroNota}` : ''}`,
             preco_custo: item.preco_custo,
             fornecedor,
             numero_nota: numeroNota,
@@ -297,10 +301,7 @@ export function CompraFornecedorModal({ onClose, onSaved }: Props) {
   const inputCls = "w-full px-3 py-2.5 rounded-xl border border-gray-200 text-gray-900 text-sm focus:outline-none focus:border-[#6F2738]"
   const labelCls = "block text-xs font-medium text-gray-600 mb-1"
 
-  const filteredProdutos = produtos.filter(p =>
-    p.nome.toLowerCase().includes(prodSearch.toLowerCase()) ||
-    (p.categoria || '').toLowerCase().includes(prodSearch.toLowerCase())
-  ).slice(0, 8)
+  const filteredProdutos = produtos.filter(p => buscaBate(prodSearch, p.nome, p.categoria, (p as any).codigo)).slice(0, 8)
 
   return (
     <div className="fixed inset-0 bg-black/50 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>

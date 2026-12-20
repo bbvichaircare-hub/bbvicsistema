@@ -4,6 +4,7 @@ import { db } from '@/lib/firebase'
 import { toast } from 'sonner'
 import * as XLSX from 'xlsx'
 import { X, Search, Save, CheckCircle2 } from 'lucide-react'
+import { buscaBate } from '@/lib/busca';
 
 /**
  * Modo Inventário — contagem em massa, por prateleira, em várias etapas.
@@ -53,8 +54,7 @@ export function InventarioModal({ produtos, onClose, onSaved }: Props) {
   const visiveis = ordenados.filter(p => {
     if (categoria && String(p.categoria || '').trim() !== categoria) return false
     if (busca) {
-      const b = busca.toLowerCase()
-      if (!String(p.nome || '').toLowerCase().includes(b) && !String(p.categoria || '').toLowerCase().includes(b)) return false
+      if (!buscaBate(busca, p.nome, p.categoria, (p as any).codigo)) return false
     }
     if (soNaoContados && contado(p)) return false
     return true

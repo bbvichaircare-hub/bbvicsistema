@@ -298,7 +298,7 @@ export function Invoices() {
       const invDel: any = invoices.find(i => i.id === deleteConfirm.id)
       await deleteDoc(doc(db, 'invoices', deleteConfirm.id))
       if (devolverEstoque && invDel) {
-        const r = await movimentarEstoqueItens(invDel.items || invDel.itens || [], 1, `Fatura ${deleteConfirm.numero} excluída — devolução`)
+        const r = await movimentarEstoqueItens(invDel.items || invDel.itens || [], 1, `Fatura ${deleteConfirm.numero}${String(invDel.cliente_nome || '').trim() ? ` (${String(invDel.cliente_nome).trim().split(/\s+/)[0]})` : ''} excluída — devolução`)
         if (r.falhas > 0) toast.error('Fatura excluída, mas parte do estoque não foi devolvida. Confira no Estoque.')
         else if (r.ok > 0) toast.success(`Estoque devolvido (${r.ok} produto(s)).`)
       }
@@ -347,7 +347,7 @@ export function Invoices() {
       await updateDoc(doc(db, 'invoices', inv.id), dados)
       let msgEstoque = ''
       if (baixou) {
-        const r = await movimentarEstoqueItens((inv as any).items || (inv as any).itens || [], 1, `Fatura ${inv.numero} cancelada — devolução`)
+        const r = await movimentarEstoqueItens((inv as any).items || (inv as any).itens || [], 1, `Fatura ${inv.numero}${String((inv as any).cliente_nome || '').trim() ? ` (${String((inv as any).cliente_nome).trim().split(/\s+/)[0]})` : ''} cancelada — devolução`)
         msgEstoque = r.falhas > 0 ? ' Parte do estoque não voltou: confira no Estoque.' : ` Estoque devolvido (${r.ok} produto(s)).`
       }
       const crSnap = await getDocs(query(collection(db, 'contas_receber'), where('invoice_id', '==', inv.id)))
