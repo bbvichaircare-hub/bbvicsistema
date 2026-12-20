@@ -20,3 +20,9 @@ const dt = v => (v && v.toDate ? v.toDate().toISOString().slice(0, 16) : (v ? St
 const semPreco = prods.filter(p => p.ativo !== false && (!(Number(p.preco || p.preco_venda) > 0) || !(Number(p.preco_custo) > 0)))
 console.log(`\n=== SEM PRECO DE VENDA OU CUSTO (${semPreco.length}) === venda|custo|estoque|criado|alterado|campos|nome`)
 semPreco.sort((a, b) => (a.nome || '').localeCompare(b.nome || '')).forEach(p => console.log(`${Number(p.preco || p.preco_venda) || 0}|${Number(p.preco_custo) || 0}|${Number(p.estoque) || 0}|${dt(p.created_at || p.criado_em)}|${dt(p.updated_at)}|${Object.keys(p).filter(k => /orig|import|fonte/i.test(k)).map(k => k + '=' + String(p[k]).slice(0, 30)).join(',')}|${p.eh_kit ? 'KIT ' : ''}${p.nome}`))
+
+// Produtos com estoque (só dados de produtos): estoque|venda|custo|categoria|codigo|nome
+console.log('\n=== COM ESTOQUE ===')
+prods.filter(p => p.ativo !== false && !p.eh_kit && (Number(p.estoque) || 0) > 0)
+  .sort((a, b) => (a.nome || '').localeCompare(b.nome || ''))
+  .forEach(p => console.log(`${Number(p.estoque) || 0}|${Number(p.preco || p.preco_venda) || 0}|${Number(p.preco_custo) || 0}|${p.categoria || ''}|${p.codigo_fornecedor || ''}|${p.nome}`))
