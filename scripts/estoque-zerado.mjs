@@ -26,3 +26,13 @@ console.log('\n=== COM ESTOQUE ===')
 prods.filter(p => p.ativo !== false && !p.eh_kit && (Number(p.estoque) || 0) > 0)
   .sort((a, b) => (a.nome || '').localeCompare(b.nome || ''))
   .forEach(p => console.log(`${Number(p.estoque) || 0}|${Number(p.preco || p.preco_venda) || 0}|${Number(p.preco_custo) || 0}|${p.categoria || ''}|${p.codigo_fornecedor || ''}|${p.nome}`))
+
+// Vendas desde a importação da contagem (17/12 20:30 Boston). Sem nomes de clientes.
+const desde = new Date('2026-12-18T01:30:00Z')
+const tsd = v => (v && v.toDate ? v.toDate() : (v && typeof v.seconds === 'number' ? new Date(v.seconds * 1000) : null))
+const invs = (await admin.firestore().collection('invoices').where('created_at', '>=', admin.firestore.Timestamp.fromDate(desde)).get()).docs.map(d => ({ id: d.id, ...d.data() }))
+console.log(`\n=== FATURAS DESDE A CONTAGEM (${invs.length}) === numero|criada|status|estoque_baixado|devolvido|itens`)
+invs.sort((a, b) => tsd(a.created_at) - tsd(b.created_at)).forEach(f => console.log(`${f.numero}|${tsd(f.created_at)?.toISOString().slice(0, 16)}|${f.status}|${f.estoque_baixado === true}|${f.estoque_devolvido === true}|${(f.items || f.itens || []).map(i => `${i.quantidade}x ${i.nome || i.descricao || i.produto_id}`).join('; ')}`))
+const movs = (await admin.firestore().collection('movimentos_estoque').where('created_at', '>=', admin.firestore.Timestamp.fromDate(desde)).get()).docs.map(d => d.data())
+console.log(`\n=== MOVIMENTOS DE ESTOQUE DESDE A CONTAGEM (${movs.length}) === quando|tipo|qtd|antes|depois|produto|obs`)
+movs.sort((a, b) => tsd(a.created_at) - tsd(b.created_at)).forEach(m => console.log(`${tsd(m.created_at)?.toISOString().slice(0, 16)}|${m.tipo || ''}|${m.quantidade ?? m.delta ?? ''}|${m.estoque_antes ?? ''}|${m.estoque_depois ?? ''}|${m.produto_nome || m.produto_id}|${String(m.observacao || m.motivo || '').slice(0, 90)}`))
