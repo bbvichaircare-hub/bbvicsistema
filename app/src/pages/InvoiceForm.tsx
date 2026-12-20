@@ -402,7 +402,12 @@ export function InvoiceForm() {
     setProdutoModal(null);
   };
 
-  const removeItem = (tempId: string) => setItems(items.filter(i => i.tempId !== tempId));
+  const removeItem = (tempId: string) => {
+    const it: any = items.find(i => i.tempId === tempId)
+    const nome = it?.produto_nome || it?.descricao || it?.nome || 'este item'
+    if (!window.confirm(`Tem certeza que deseja excluir este item da lista?\n\n${it?.quantidade ? it.quantidade + 'x ' : ''}${nome}`)) return
+    setItems(items.filter(i => i.tempId !== tempId))
+  };
   const updateQty = (tempId: string, qty: number) => { if (qty < 1) return; if ((items.find(i => i.tempId === tempId) as any)?.kit_composicao) { toast.error('Oferta com escolha do cliente: remova o item e adicione de novo com a nova quantidade.'); return; } setItems(items.map(i => i.tempId === tempId ? { ...i, quantidade: qty, subtotal: qty * i.preco_unitario } : i)); };
   const updatePrice = (tempId: string, price: number) => { if (price < 0) return; setItems(items.map(i => i.tempId === tempId ? { ...i, preco_unitario: price, subtotal: i.quantidade * price } : i)); };
 
