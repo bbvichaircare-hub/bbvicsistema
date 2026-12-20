@@ -15,6 +15,7 @@ import { EstoqueMinimoModal } from '@/components/EstoqueMinimoModal';
 import { EdicaoMassaModal } from '@/components/EdicaoMassaModal';
 import { CustosListaModal } from '@/components/CustosListaModal';
 import { CustoKitsModal } from '@/components/CustoKitsModal';
+import { ExtratoProdutoModal } from '@/components/ExtratoProdutoModal';
 import { vendidosPorProduto, minimoUmMes, ehKitConfigurado } from '@/lib/vendasProduto';
 
 interface ProdutoForm {
@@ -83,6 +84,7 @@ export function EstoqueAvancado() {
   const [filtroMovTipo, setFiltroMovTipo] = useState<'todos' | 'entrada' | 'saida' | 'ajuste' | 'venda'>('todos');
   const [filtroMovProduto, setFiltroMovProduto] = useState('');
 
+  const [extrato, setExtrato] = useState<{ id: string; nome: string; estoque?: number } | null>(null)
   const [deleteConfirm, setDeleteConfirm] = useState<{id: string; nome: string} | null>(null)
   const [deletingProd, setDeletingProd] = useState(false)
   const [deleteAllConfirm, setDeleteAllConfirm] = useState(false)
@@ -875,6 +877,7 @@ export function EstoqueAvancado() {
                         </td>
                         <td className="px-5 py-4 text-right">
                           <div className="flex items-center gap-1 justify-end">
+                            <button onClick={()=>setExtrato({ id: produto.id!, nome: produto.nome, estoque: produto.estoque })} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-[#6F2738]" title="Extrato do produto (todas as entradas e saídas)"><History className="w-4 h-4"/></button>
                             <button onClick={()=>openEdit(produto)} className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600" title="Editar produto"><Edit2 className="w-4 h-4"/></button>
                             <button
                               onClick={() => setDeleteConfirm({ id: produto.id!, nome: produto.nome })}
@@ -1183,6 +1186,7 @@ export function EstoqueAvancado() {
           </div>
         </div>
       )}
+      {extrato && <ExtratoProdutoModal produto={extrato} onClose={() => setExtrato(null)} />}
       {/* Delete Single Product Modal */}
       {showUndo && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-gray-900 text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-4 animate-in slide-in-from-bottom-4">
