@@ -275,8 +275,8 @@ service cloud.firestore {
     match /despesas/{despesaId} {
       allow read: if isAdmin() ||
                     (isVendedor() && resource.data.vendedor_id == request.auth.uid);
-      allow create: if isAuthenticated() && isUserActive() &&
-                      request.resource.data.vendedor_id == request.auth.uid;
+      allow create: if isAdmin() || (isAuthenticated() && isUserActive() &&
+                      request.resource.data.vendedor_id == request.auth.uid);
       allow update: if isAdmin() ||
                       (isVendedor() && resource.data.vendedor_id == request.auth.uid &&
                        request.resource.data.vendedor_id == resource.data.vendedor_id);
@@ -304,14 +304,14 @@ service cloud.firestore {
 
     match /agenda/{docId} {
       allow read: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid);
-      allow create: if isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid;
+      allow create: if isAdmin() || (isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid);
       allow update: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid && request.resource.data.vendedor_id == resource.data.vendedor_id);
       allow delete: if isAdmin();
     }
 
     match /alertas_estoque/{docId} {
       allow read: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid);
-      allow create: if isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid;
+      allow create: if isAdmin() || (isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid);
       allow update: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid && request.resource.data.vendedor_id == resource.data.vendedor_id);
       allow delete: if isAdmin();
     }
@@ -331,21 +331,21 @@ service cloud.firestore {
 
     match /campanhas_crm/{docId} {
       allow read: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid);
-      allow create: if isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid;
+      allow create: if isAdmin() || (isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid);
       allow update: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid && request.resource.data.vendedor_id == resource.data.vendedor_id);
       allow delete: if isAdmin();
     }
 
     match /compras/{docId} {
       allow read: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid);
-      allow create: if isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid;
+      allow create: if isAdmin() || (isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid);
       allow update: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid && request.resource.data.vendedor_id == resource.data.vendedor_id);
       allow delete: if isAdmin();
     }
 
     match /contas_pagar/{docId} {
       allow read: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid);
-      allow create: if isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid;
+      allow create: if isAdmin() || (isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid);
       allow update: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid && request.resource.data.vendedor_id == resource.data.vendedor_id);
       allow delete: if isAdmin();
     }
@@ -358,21 +358,21 @@ service cloud.firestore {
 
     match /faturas_recorrentes/{docId} {
       allow read: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid);
-      allow create: if isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid;
+      allow create: if isAdmin() || (isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid);
       allow update: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid && request.resource.data.vendedor_id == resource.data.vendedor_id);
       allow delete: if isAdmin();
     }
 
     match /funcionarios/{docId} {
       allow read: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid);
-      allow create: if isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid;
+      allow create: if isAdmin() || (isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid);
       allow update: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid && request.resource.data.vendedor_id == resource.data.vendedor_id);
       allow delete: if isAdmin();
     }
 
     match /lembretes_enviados/{docId} {
       allow read: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid);
-      allow create: if isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid;
+      allow create: if isAdmin() || (isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid);
       allow update: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid && request.resource.data.vendedor_id == resource.data.vendedor_id);
       allow delete: if isAdmin();
     }
@@ -385,7 +385,7 @@ service cloud.firestore {
 
     match /pagamentos/{docId} {
       allow read: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid);
-      allow create: if isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid;
+      allow create: if isAdmin() || (isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid);
       allow update: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid && request.resource.data.vendedor_id == resource.data.vendedor_id);
       allow delete: if isAdmin();
     }
@@ -404,7 +404,7 @@ service cloud.firestore {
 
     match /registros_ponto/{docId} {
       allow read: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid);
-      allow create: if isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid;
+      allow create: if isAdmin() || (isAuthenticated() && isUserActive() && request.resource.data.vendedor_id == request.auth.uid);
       allow update: if isAdmin() || (isVendedor() && resource.data.vendedor_id == request.auth.uid && request.resource.data.vendedor_id == resource.data.vendedor_id);
       allow delete: if isAdmin();
     }
@@ -418,8 +418,8 @@ service cloud.firestore {
                     (isVendedor() && resource.data.vendedor_id == request.auth.uid);
 
       // Criação: Vendedor só pode criar despesa para si mesmo
-      allow create: if isAuthenticated() && isUserActive() &&
-                      request.resource.data.vendedor_id == request.auth.uid;
+      allow create: if isAdmin() || (isAuthenticated() && isUserActive() &&
+                      request.resource.data.vendedor_id == request.auth.uid);
 
       // Atualização: Admin pode tudo, vendedor só as suas
       allow update: if isAdmin() ||
@@ -466,8 +466,8 @@ service cloud.firestore {
                     (isVendedor() && resource.data.vendedor_id == request.auth.uid);
 
       // Criação: Vendedor só pode criar para si mesmo
-      allow create: if isAuthenticated() && isUserActive() &&
-                      request.resource.data.vendedor_id == request.auth.uid;
+      allow create: if isAdmin() || (isAuthenticated() && isUserActive() &&
+                      request.resource.data.vendedor_id == request.auth.uid);
 
       // Atualização: Admin pode tudo, vendedor só as suas
       allow update: if isAdmin() ||

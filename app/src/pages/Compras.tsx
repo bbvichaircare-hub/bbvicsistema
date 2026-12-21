@@ -348,6 +348,8 @@ export function Compras() {
   const handleSave = async () => {
     if (!fornecedor) { toast.error('Informe o fornecedor'); return }
     if (items.length === 0) { toast.error('Adicione pelo menos um produto'); return }
+    if (dataVencimento && dataCompra && dataVencimento < dataCompra &&
+      !window.confirm(`A data de vencimento (${dataVencimento.split('-').reverse().join('/')}) é ANTES da data da compra (${dataCompra.split('-').reverse().join('/')}).\n\nO ano está certo? Clique em Cancelar para corrigir.`)) return
     setSaving(true)
     try {
       const now = new Date()
@@ -397,6 +399,7 @@ export function Compras() {
       }
 
       const compraRef = await addDoc(collection(db, 'compras'), {
+        vendedor_id: user?.uid || '',
         numero,
         fornecedor,
         numero_nota: numeroNota,
@@ -450,6 +453,7 @@ export function Compras() {
 
       // Conta a pagar
       await addDoc(collection(db, 'contas_pagar'), {
+        vendedor_id: user?.uid || '',
         descricao: `Compra ${numero} — ${fornecedor}`,
         fornecedor,
         numero_nota: numeroNota,
@@ -464,6 +468,7 @@ export function Compras() {
 
       // Despesa do mês (integração com dashboard)
       await addDoc(collection(db, 'expenses'), {
+        vendedor_id: user?.uid || '',
         descricao: `Compra ${numero} — ${fornecedor}`,
         categoria: 'Produtos',
         valor: total,
