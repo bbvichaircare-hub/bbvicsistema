@@ -39,3 +39,15 @@ movs.sort((a, b) => tsd(a.created_at) - tsd(b.created_at)).forEach(m => console.
 
 console.log(`\n=== CONTAGEM (${ativos.length}) === categoria|codigo|estoque|nome`)
 ativos.forEach(p => console.log(`${String(p.categoria || '').trim()}|${p.codigo_fornecedor || p.codigo || ''}|${Number(p.estoque) || 0}|${p.nome}`))
+
+const desdeC = new Date('2026-12-19T00:00:00Z')
+const comps = (await admin.firestore().collection('compras').get()).docs.map(d => ({ id: d.id, ...d.data() })).filter(c => (tsd(c.created_at) || 0) >= desdeC)
+console.log(`\n=== COMPRAS RECENTES (${comps.length}) === criada|fornecedor|nota|total|subtotal|frete|acresc|desc|vencimento|itens`)
+for (const c of comps.sort((a, b) => tsd(a.created_at) - tsd(b.created_at))) {
+  console.log(`${tsd(c.created_at)?.toISOString().slice(0, 16)}|${c.fornecedor}|${c.numero_nota || ''}|${c.total}|${c.subtotal_itens ?? ''}|${c.frete ?? ''}|${c.acrescimo ?? ''}|${c.desconto ?? ''}|${tsd(c.data_vencimento)?.toISOString().slice(0, 10)}|${(c.items || []).map(i => `${i.quantidade}x ${i.produto_nome} @${i.preco_custo}${i.custo_final ? '->' + i.custo_final : ''}`).join('; ')}`)
+  const cps = (await admin.firestore().collection('contas_pagar').where('compra_id', '==', c.id).get()).docs.map(d => d.data())
+  console.log(`   contas_pagar: ${cps.map(x => `${x.valor} ${x.status}`).join(', ') || 'NENHUMA'}`)
+}
+const movsC = (await admin.firestore().collection('movimentos_estoque').where('created_at', '>=', admin.firestore.Timestamp.fromDate(desdeC)).get()).docs.map(d => d.data()).filter(m => String(m.observacao || '').startsWith('Compra'))
+console.log(`\n=== MOVIMENTOS DE COMPRA (${movsC.length}) === quando|qtd|antes|depois|produto|obs`)
+movsC.sort((a, b) => tsd(a.created_at) - tsd(b.created_at)).forEach(m => console.log(`${tsd(m.created_at)?.toISOString().slice(0, 16)}|${m.quantidade}|${m.estoque_antes}|${m.estoque_depois}|${m.produto_nome}|${m.observacao}`))
