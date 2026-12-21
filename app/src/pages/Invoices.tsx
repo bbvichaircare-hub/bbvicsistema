@@ -116,7 +116,7 @@ export function Invoices() {
 
 
   // Conexão ao vivo compartilhada: baixa uma vez e depois só recebe o que mudou
-  const verTodosLive = isAdmin || user?.ver_todos_clientes === true
+  const verTodosLive = isAdmin || user?.ver_todos_clientes === true || (user as any)?.rastreio_todas === true
   const live = useLiveCollection(
     user ? `invoices:${verTodosLive ? 'todos' : 'v:' + user.uid}` : null,
     user ? (verTodosLive ? query(collection(db, 'invoices')) : query(collection(db, 'invoices'), where('vendedor_id', '==', user.uid))) : null,

@@ -73,6 +73,7 @@ const convertToUser = (firebaseUser: FirebaseUser, userData: any): User => {
     permissoes: userData.permissoes || null,
     ver_todos_clientes: userData.ver_todos_clientes === true,
     crm_vendas: userData.crm_vendas === true,
+    rastreio_todas: userData.rastreio_todas === true,
     created_at: userData.created_at?.toDate() || new Date(),
     updated_at: userData.updated_at?.toDate(),
     created_by: userData.created_by,

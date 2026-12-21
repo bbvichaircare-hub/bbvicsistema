@@ -139,6 +139,7 @@ export interface User {
   comissao_percentual?: number;
   ver_todos_clientes?: boolean;
   crm_vendas?: boolean;
+  rastreio_todas?: boolean; // registra envio/rastreio em qualquer fatura
   permissoes?: Permissao[];
   created_at?: Date;
   updated_at?: Date;

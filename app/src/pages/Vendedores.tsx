@@ -35,6 +35,7 @@ interface EditForm {
   permissoes: Permissao[]
   ver_todos_clientes: boolean
   crm_vendas: boolean
+  rastreio_todas: boolean
 }
 const fmt = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
@@ -196,7 +197,7 @@ export function Vendedores() {
   const [form, setForm] = useState<FormData>(emptyForm)
   const [editForm, setEditForm] = useState<EditForm>({
     nome: '', telefone: '', email: '', comissao_percentual: 10,
-    role: 'vendedor', permissoes: [], ver_todos_clientes: false, crm_vendas: false
+    role: 'vendedor', permissoes: [], ver_todos_clientes: false, crm_vendas: false, rastreio_todas: false
   })
   const [showPwd, setShowPwd] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -286,6 +287,7 @@ export function Vendedores() {
         permissoes: editForm.role === 'personalizado' ? editForm.permissoes : undefined,
         ver_todos_clientes: editForm.ver_todos_clientes,
         crm_vendas: editForm.crm_vendas,
+        rastreio_todas: editForm.rastreio_todas,
       })
       setEditingUser(null)
       fetchVendedores()
@@ -350,6 +352,7 @@ export function Vendedores() {
       permissoes: v.permissoes || [],
       ver_todos_clientes: v.ver_todos_clientes === true,
       crm_vendas: v.crm_vendas === true,
+      rastreio_todas: v.rastreio_todas === true,
     })
     setEditingUser(v)
   }
@@ -801,6 +804,20 @@ export function Vendedores() {
                   className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${editForm.ver_todos_clientes ? 'bg-blue-600' : 'bg-gray-300'}`}
                 >
                   <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${editForm.ver_todos_clientes ? 'translate-x-6' : 'translate-x-1'}`} />
+                </button>
+              </div>
+              {/* Rastreio em todas as faturas */}
+              <div className="flex items-center justify-between p-3 bg-amber-50 border border-amber-200 rounded-xl">
+                <div>
+                  <p className="text-sm font-medium text-amber-900">Enviar rastreio em todas as faturas</p>
+                  <p className="text-xs text-amber-700">Vê todas as faturas e pode marcar Enviado/Entregue e enviar o código UPS, mesmo de vendas de outra pessoa (não pode alterar itens nem valores)</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditForm(f => ({ ...f, rastreio_todas: !f.rastreio_todas }))}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${editForm.rastreio_todas ? 'bg-amber-600' : 'bg-gray-300'}`}
+                >
+                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${editForm.rastreio_todas ? 'translate-x-6' : 'translate-x-1'}`} />
                 </button>
               </div>
               {/* CRM de Vendas */}

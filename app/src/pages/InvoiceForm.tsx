@@ -320,7 +320,8 @@ export function InvoiceForm() {
           setVendedorNome((data as any).vendedor_nome || '');
         }
         if (data.cliente_id) {
-          const cliSnap = await getDoc(doc(db, 'clientes', data.cliente_id));
+          // Quem só registra rastreio pode não ter acesso ao cadastro do cliente: usa os dados da fatura
+          const cliSnap: any = await getDoc(doc(db, 'clientes', data.cliente_id)).catch(() => ({ exists: () => false }));
           if (cliSnap.exists()) {
             const cliData = cliSnap.data() as any;
             setCliente({
@@ -519,6 +520,10 @@ export function InvoiceForm() {
     travaRef.current = true;
     try { await fn(); } finally { travaRef.current = false; }
   };
+  // Fatura de outra pessoa, aberta por quem tem só a permissão de rastreio:
+  // pode marcar Enviado/Entregue (código UPS), mas não salvar itens/valores.
+  const somenteRastreio = isEditing && !isAdmin && (user as any)?.rastreio_todas === true
+    && !!(invoiceRaw as any)?.vendedor_id && (invoiceRaw as any)?.vendedor_id !== user?.uid;
   const handleSave = () => comTrava(handleSaveInterno);
   const handleSaveInterno = async () => {
     if (!cliente) { toast.error('Selecione um cliente'); return; }
@@ -1409,11 +1414,18 @@ export function InvoiceForm() {
 
       {/* Barra de ações fixa */}
       <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 p-3 shadow-lg z-30">
+        {somenteRastreio && (
+          <p className="max-w-4xl mx-auto text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5 mb-2">
+            Esta fatura é de outra pessoa: você pode marcar <b>Enviado</b> (com o código UPS) ou <b>Entregue</b>. Itens e valores não podem ser alterados.
+          </p>
+        )}
         <div className="max-w-4xl mx-auto flex gap-2">
+          {!somenteRastreio && (
           <button onClick={handleSave} disabled={saving} className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl border border-gray-200 text-gray-700 text-sm font-medium hover:bg-gray-50 disabled:opacity-60 bg-white">
             {saving ? <div className="w-4 h-4 border-2 border-gray-400 border-t-transparent rounded-full animate-spin" /> : <Save className="w-4 h-4" />}
             <span className="hidden sm:inline">Salvar</span>
           </button>
+          )}
           <button onClick={handleDownloadPDF} className="flex-1 flex items-center justify-center gap-2 py-3 rounded-xl border border-[#6F2738] text-[#6F2738] text-sm font-medium hover:bg-[#6F2738]/10 bg-white">
             <FileDown className="w-4 h-4" />
             <span className="hidden sm:inline">Baixar PDF</span>
@@ -1437,10 +1449,12 @@ export function InvoiceForm() {
               <span className="hidden sm:inline">Entregue</span>
             </button>
           )}
+          {!somenteRastreio && (
           <button onClick={handleSend} disabled={saving} className="flex-[2] flex items-center justify-center gap-2 py-3 rounded-xl bg-[#6F2738] text-white text-sm font-bold hover:bg-[#b8911f] disabled:opacity-60 shadow">
             {saving ? <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> : <Send className="w-4 h-4" />}
             Enviar WhatsApp
           </button>
+          )}
         </div>
       </div>
     </div>
