@@ -10,6 +10,7 @@ import { formatCurrency } from '@/lib/utils'
 import { toast } from 'sonner'
 import { Plus, Search, FileText, Eye, CheckCircle, Loader2, Trash2, MessageCircle, Ban } from 'lucide-react'
 import type { Invoice } from '@/types'
+import { buscaBate } from '@/lib/busca'
 import { faturaEstaAtrasada, valorEmAtraso, ehParcelada, aplicarPagamentoEmParcela, saldoFatura, recebidoNoPeriodo, totalDevido } from '@/lib/faturas'
 
 const statusCls: Record<string, string> = {
@@ -61,6 +62,16 @@ export function Invoices() {
   const [invoices, setInvoices] = useState<Invoice[]>([])
   const [loading, setLoading] = useState(true)
   const [searchTerm, setSearchTerm] = useState('')
+  // Nome ATUAL do cadastro de cada cliente (a fatura guarda o nome do dia em que foi criada).
+  // Só carrega quando a pessoa começa a buscar, para não gastar leituras à toa.
+  const [nomesClientes, setNomesClientes] = useState<Record<string, string> | null>(null)
+  useEffect(() => {
+    if (!searchTerm.trim() || nomesClientes) return
+    setNomesClientes({})
+    getDocs(collection(db, 'clientes'))
+      .then(sn => { const m: Record<string, string> = {}; sn.docs.forEach(d => { m[d.id] = String((d.data() as any).nome || '') }); setNomesClientes(m) })
+      .catch(() => { /* sem permissão: busca só pelo nome da fatura */ })
+  }, [searchTerm]) // eslint-disable-line react-hooks/exhaustive-deps
   const [filterStatus, setFilterStatus] = useState('all')
   const [activeCard, setActiveCard] = useState<string | null>(null)
   const [mesFiltro] = useState(() => new Date().getMonth() + 1)
@@ -486,7 +497,7 @@ export function Invoices() {
   const recebidoPeriodo = (i: any) => recebidoNoPeriodo(i, periodoInicioCard, periodoFimCard)
 
   const filtered = invoices.filter(inv => {
-    const matchSearch = inv.numero.toLowerCase().includes(searchTerm.toLowerCase()) || inv.cliente_nome.toLowerCase().includes(searchTerm.toLowerCase())
+    const matchSearch = !searchTerm.trim() || buscaBate(searchTerm, inv.numero, inv.cliente_nome, nomesClientes?.[(inv as any).cliente_id])
 
     // Quando filtro "atrasado" está ativo: ignora filtro de data e status
     // Mostra TODAS as faturas atrasadas independente do mês

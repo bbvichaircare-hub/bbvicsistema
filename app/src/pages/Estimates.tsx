@@ -31,6 +31,7 @@ import {
 } from "lucide-react"
 
 import type { Estimate } from "@/types"
+import { buscaBate } from "@/lib/busca"
 
 export function Estimates() {
 
@@ -106,10 +107,7 @@ export function Estimates() {
   const filteredEstimates = estimates.filter(est =>
     est.status !== "aprovado" &&
     est.status !== "convertido" &&
-    (
-      est.numero.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      est.cliente_nome.toLowerCase().includes(searchTerm.toLowerCase())
-    )
+    buscaBate(searchTerm, est.numero, est.cliente_nome)
   )
 
   const getStatusColor = (status: string) => {
