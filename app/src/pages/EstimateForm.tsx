@@ -315,7 +315,12 @@ export function EstimateForm() {
     setItems(items.map(i => i.tempId === tempId ? { ...i, preco_unitario: price, subtotal: i.quantidade * price } : i))
   }
 
-  const removeItem = (tempId: string) => setItems(items.filter(i => i.tempId !== tempId))
+  const removeItem = (tempId: string) => {
+    const it: any = items.find(i => i.tempId === tempId)
+    const nome = it?.produto_nome || it?.descricao || it?.nome || 'este item'
+    if (!window.confirm(`Tem certeza que deseja excluir este item da lista?\n\n${it?.quantidade ? it.quantidade + 'x ' : ''}${nome}`)) return
+    setItems(items.filter(i => i.tempId !== tempId))
+  }
 
   const applyValidade = (days: number) => {
     if (days === -1) return

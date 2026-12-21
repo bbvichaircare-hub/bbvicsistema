@@ -36,3 +36,6 @@ invs.sort((a, b) => tsd(a.created_at) - tsd(b.created_at)).forEach(f => console.
 const movs = (await admin.firestore().collection('movimentos_estoque').where('created_at', '>=', admin.firestore.Timestamp.fromDate(desde)).get()).docs.map(d => d.data())
 console.log(`\n=== MOVIMENTOS DE ESTOQUE DESDE A CONTAGEM (${movs.length}) === quando|tipo|qtd|antes|depois|produto|obs`)
 movs.sort((a, b) => tsd(a.created_at) - tsd(b.created_at)).forEach(m => console.log(`${tsd(m.created_at)?.toISOString().slice(0, 16)}|${m.tipo || ''}|${m.quantidade ?? m.delta ?? ''}|${m.estoque_antes ?? ''}|${m.estoque_depois ?? ''}|${m.produto_nome || m.produto_id}|${String(m.observacao || m.motivo || '').slice(0, 90)}`))
+
+console.log(`\n=== CONTAGEM (${ativos.length}) === categoria|codigo|estoque|nome`)
+ativos.forEach(p => console.log(`${String(p.categoria || '').trim()}|${p.codigo_fornecedor || p.codigo || ''}|${Number(p.estoque) || 0}|${p.nome}`))
