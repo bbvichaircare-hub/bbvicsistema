@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
-import { collection, query, where, getDocs, updateDoc, doc, addDoc, Timestamp, getDoc, deleteDoc, deleteField } from 'firebase/firestore'
+import { collection, query, where, getDocs, updateDoc, doc, addDoc, Timestamp, getDoc, deleteDoc, deleteField, runTransaction } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
 import { useLiveCollection } from '@/lib/liveCollection'
 import { movimentarEstoqueItens } from '@/lib/estoque'
@@ -129,6 +129,44 @@ export function Invoices() {
     setInvoices(live.docs.filter((d: any) => 'created_at' in d).sort((a: any, b: any) => ms(b.created_at) - ms(a.created_at)) as any)
     setLoading(false)
   }, [live.docs, live.loading, live.error])
+
+  // Orçamento aprovado pelo link do cliente gera a fatura sem login, então não
+  // consegue mexer no estoque. Quando alguém da equipe (admin ou o vendedor da
+  // fatura) abre a lista, a baixa é feita aqui, uma única vez (trava na fatura).
+  const baixasTentadas = useRef(new Set<string>())
+  useEffect(() => {
+    if (live.loading || !user) return
+    const inicioEstoque = Date.parse('2026-12-18T01:30:00Z')
+    const ms = (v: any) => v?.toDate?.()?.getTime?.() ?? (typeof v?.seconds === 'number' ? v.seconds * 1000 : 0)
+    const pendentes = (live.docs as any[]).filter(f =>
+      f.estimate_origem && f.estoque_baixado !== true && f.status !== 'cancelado' &&
+      ms(f.created_at) >= inicioEstoque && Array.isArray(f.items) && f.items.length > 0 &&
+      (isAdmin || f.vendedor_id === user.uid) && !baixasTentadas.current.has(f.id))
+    if (pendentes.length === 0) return
+    ;(async () => {
+      for (const f of pendentes) {
+        baixasTentadas.current.add(f.id)
+        try {
+          const ref = doc(db, 'invoices', f.id)
+          const peguei = await runTransaction(db, async tx => {
+            const s = await tx.get(ref)
+            if (!s.exists() || s.data().estoque_baixado === true || s.data().status === 'cancelado') return false
+            tx.update(ref, { estoque_baixado: true, estoque_baixado_em: Timestamp.now(), estoque_baixado_auto: true })
+            return true
+          })
+          if (!peguei) continue
+          const nome = String(f.cliente_nome || '').trim().split(/\s+/)[0]
+          const r = await movimentarEstoqueItens(f.items, -1, `Venda via fatura ${f.numero}${nome ? ` (${nome})` : ''} — orçamento aprovado pelo link`)
+          if (r.ok === 0 && r.falhas > 0) {
+            await updateDoc(ref, { estoque_baixado: false }).catch(() => {})
+            toast.error(`Não consegui baixar o estoque da fatura ${f.numero}`)
+          } else if (r.ok > 0) {
+            toast.success(`Estoque baixado da fatura ${f.numero} (orçamento aprovado pelo link)`)
+          }
+        } catch (e) { console.error('Baixa automática de estoque:', e) }
+      }
+    })()
+  }, [live.docs, live.loading, user, isAdmin])
 
 
   const handleMarcarPago = (inv: Invoice) => {
