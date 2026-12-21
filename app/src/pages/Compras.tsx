@@ -124,11 +124,13 @@ export function Compras() {
   // Fornecedores já usados e produtos já comprados de cada um (para lançar mais rápido)
   const fornecedoresUsados = Array.from(new Set(compras.map(c => String(c.fornecedor || '').trim()).filter(Boolean))).sort()
   const historicoFornecedor = (() => {
-    const alvo = normalizarBusca(fornecedor).trim()
-    if (!alvo) return [] as { produto: ProdutoEstoque; custo: number; vezes: number }[]
+    const limpa = (x: unknown) => normalizarBusca(x).replace(/[^a-z0-9]+/g, ' ').trim()
+    const alvo = limpa(fornecedor)
+    if (alvo.length < 3) return [] as { produto: ProdutoEstoque; custo: number; vezes: number }[]
     const mapa = new Map<string, { produto: ProdutoEstoque; custo: number; vezes: number }>()
     for (const c of compras) {   // já vem da mais recente para a mais antiga
-      if (normalizarBusca(c.fornecedor).trim() !== alvo) continue
+      const nomeC = limpa(c.fornecedor)
+      if (!nomeC || !(nomeC.includes(alvo) || alvo.includes(nomeC))) continue
       for (const it of (c.items || []) as any[]) {
         const prod = produtos.find(p => p.id === it.produto_id)
         if (!prod) continue
@@ -139,6 +141,15 @@ export function Compras() {
     }
     return Array.from(mapa.values()).sort((a, b) => a.produto.nome.localeCompare(b.produto.nome))
   })()
+
+  // Coloca na lista todos os produtos já comprados do fornecedor, com quantidade 0 e o último custo.
+  // Na hora de salvar, os que ficarem com 0 são ignorados.
+  const puxarTodos = () => {
+    const novos = historicoFornecedor.filter(h => !items.some(i => i.produto_id === h.produto.id))
+    if (novos.length === 0) { toast.info('Todos já estão na lista.'); return }
+    setItems(prev => [...prev, ...novos.map(h => ({ tempId: crypto.randomUUID(), produto_id: h.produto.id, produto_nome: h.produto.nome, quantidade: 0, preco_custo: h.custo, subtotal: 0 }))])
+    toast.success(`${novos.length} produto(s) na lista. Preencha as quantidades que chegaram; os que ficarem com 0 não entram.`)
+  }
 
   const escolherProduto = (produto: ProdutoEstoque, custoSugerido?: number) => {
     const custo = custoSugerido ?? (Number(produto.preco_custo) || 0)
@@ -168,7 +179,7 @@ export function Compras() {
   }
 
   const updateItemQty = (tempId: string, qty: number) => {
-    if (qty < 1) return
+    if (!(qty >= 0)) qty = 0
     setItems(items.map(i => i.tempId === tempId ? { ...i, quantidade: qty, subtotal: qty * i.preco_custo } : i))
   }
 
@@ -388,7 +399,8 @@ export function Compras() {
 
   const handleSave = async () => {
     if (!fornecedor) { toast.error('Informe o fornecedor'); return }
-    if (items.length === 0) { toast.error('Adicione pelo menos um produto'); return }
+    const itensSalvar = items.filter(i => Number(i.quantidade) > 0)
+    if (itensSalvar.length === 0) { toast.error('Informe a quantidade de pelo menos um produto'); return }
     if (dataVencimento && dataCompra && dataVencimento < dataCompra &&
       !window.confirm(`A data de vencimento (${dataVencimento.split('-').reverse().join('/')}) é ANTES da data da compra (${dataCompra.split('-').reverse().join('/')}).\n\nO ano está certo? Clique em Cancelar para corrigir.`)) return
     setSaving(true)
@@ -428,7 +440,7 @@ export function Compras() {
           numero_nota: numeroNota,
           data_compra: dataCompraTs,
           data_vencimento: dataVencTs,
-          items: items.map(({ tempId, ...i }) => ({ ...i, custo_final: Math.round(i.preco_custo * fatorCusto * 100) / 100 })),
+          items: itensSalvar.map(({ tempId, ...i }) => ({ ...i, custo_final: Math.round(i.preco_custo * fatorCusto * 100) / 100 })),
           total,
           subtotal_itens: subtotalItens,
           frete: valorBR(frete), acrescimo: valorBR(acrescimo), desconto: valorBR(desconto),
@@ -448,7 +460,7 @@ export function Compras() {
         numero_nota: numeroNota,
         data_compra: dataCompraTs,
         data_vencimento: dataVencTs,
-        items: items.map(({ tempId, ...i }) => ({ ...i, custo_final: Math.round(i.preco_custo * fatorCusto * 100) / 100 })),
+        items: itensSalvar.map(({ tempId, ...i }) => ({ ...i, custo_final: Math.round(i.preco_custo * fatorCusto * 100) / 100 })),
         total,
         subtotal_itens: subtotalItens,
         frete: valorBR(frete), acrescimo: valorBR(acrescimo), desconto: valorBR(desconto),
@@ -460,7 +472,7 @@ export function Compras() {
       })
 
       // Atualizar estoque + custo médio de cada produto
-      for (const item of items) {
+      for (const item of itensSalvar) {
         try {
           const prodRef = doc(db, 'produtos', item.produto_id)
           const prodSnap = await getDoc(prodRef)
@@ -701,7 +713,10 @@ export function Compras() {
 
           {historicoFornecedor.length > 0 && (
             <div className="mb-4">
-              <p className="text-xs font-medium text-gray-600 mb-2">Já comprados de {fornecedor.trim()} ({historicoFornecedor.length}). Clique para adicionar:</p>
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                <p className="text-xs font-medium text-gray-600">Já comprados deste fornecedor ({historicoFornecedor.length}). Clique em um, ou puxe todos e preencha só as quantidades:</p>
+                <button type="button" onClick={puxarTodos} className="text-xs px-3 py-1.5 rounded-lg bg-[#6F2738] text-white font-semibold hover:bg-[#4A1A26]">Puxar todos para a lista</button>
+              </div>
               <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto">
                 {historicoFornecedor.map(h => {
                   const naLista = items.some(i => i.produto_id === h.produto.id)
@@ -752,12 +767,13 @@ export function Compras() {
                 <span className="col-span-1" />
               </div>
               {items.map(item => (
-                <div key={item.tempId} className="grid grid-cols-12 items-center gap-2 py-2 border-b border-gray-50">
+                <div key={item.tempId} className={`grid grid-cols-12 items-center gap-2 py-2 border-b border-gray-50 ${item.quantidade > 0 ? '' : 'opacity-50'}`}>
                   <span className="col-span-5 text-sm text-gray-900 truncate">{item.produto_nome}</span>
                   <div className="col-span-2 flex justify-center">
                     <input
-                      type="number" min="1" value={item.quantidade}
-                      onChange={e => updateItemQty(item.tempId, parseInt(e.target.value) || 1)}
+                      type="number" min="0" value={item.quantidade}
+                      onChange={e => updateItemQty(item.tempId, parseInt(e.target.value) || 0)}
+                      onFocus={e => e.target.select()}
                       className="w-16 text-center px-2 py-1 rounded-lg border border-gray-200 text-sm focus:outline-none focus:border-[#6F2738]"
                     />
                   </div>
