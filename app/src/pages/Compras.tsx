@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import { collection, query, getDocs, addDoc, updateDoc, doc, Timestamp, orderBy, getDoc, where } from 'firebase/firestore'
@@ -6,7 +6,7 @@ import { db } from '@/lib/firebase'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { toast } from 'sonner'
 import { Plus, Search, Trash2, ShoppingCart, Loader2, ArrowLeft, Package, Building2, CheckCircle, Edit2, AlertCircle, FileText, X, Check, HelpCircle } from 'lucide-react'
-import { buscaBate } from '@/lib/busca';
+import { buscaBate, normalizarBusca } from '@/lib/busca';
 
 interface ProdutoEstoque {
   id: string
@@ -70,6 +70,12 @@ export function Compras() {
   const [produtos, setProdutos] = useState<ProdutoEstoque[]>([])
   const [searchProduto, setSearchProduto] = useState('')
   const [showProdutoDropdown, setShowProdutoDropdown] = useState(false)
+  // Lançamento rápido: escolhe o produto e já digita quantidade e custo
+  const [pendente, setPendente] = useState<{ produto: ProdutoEstoque; qtd: string; custo: string } | null>(null)
+  const [destaque, setDestaque] = useState(0)
+  const buscaRef = useRef<HTMLInputElement>(null)
+  const qtdRef = useRef<HTMLInputElement>(null)
+  const custoRef = useRef<HTMLInputElement>(null)
   const [items, setItems] = useState<ItemCompra[]>([])
   const [saving, setSaving] = useState(false)
   const [pdfFile, setPdfFile] = useState<File | null>(null)
@@ -79,7 +85,14 @@ export function Compras() {
   const [showMatchModal, setShowMatchModal] = useState(false)
   const [pdfMatches, setPdfMatches] = useState<ProdutoMatch[]>([])
 
-  const total = items.reduce((a, i) => a + i.subtotal, 0)
+  const [frete, setFrete] = useState('')
+  const [acrescimo, setAcrescimo] = useState('')
+  const [desconto, setDesconto] = useState('')
+  const valorBR = (v: string) => { const n = parseFloat(String(v).replace(/\s/g, '').replace(',', '.')); return isFinite(n) && n > 0 ? n : 0 }
+  const subtotalItens = items.reduce((a, i) => a + i.subtotal, 0)
+  const total = Math.max(0, Math.round((subtotalItens + valorBR(frete) + valorBR(acrescimo) - valorBR(desconto)) * 100) / 100)
+  // Frete, acréscimo e desconto entram no custo de cada produto, proporcional ao valor
+  const fatorCusto = subtotalItens > 0 ? total / subtotalItens : 1
 
   useEffect(() => {
     if (!isAdmin) { navigate('/'); return }
@@ -106,24 +119,52 @@ export function Compras() {
 
   const produtosFiltrados = produtos.filter(p => buscaBate(searchProduto, p.nome, (p as any).codigo)).slice(0, 8)
 
-  const addProduto = (produto: ProdutoEstoque) => {
-    const existente = items.find(i => i.produto_id === produto.id)
-    if (existente) {
-      setItems(items.map(i => i.produto_id === produto.id
-        ? { ...i, quantidade: i.quantidade + 1, subtotal: (i.quantidade + 1) * i.preco_custo }
-        : i
-      ))
-    } else {
-      setItems([...items, {
-        tempId: crypto.randomUUID(),
-        produto_id: produto.id,
-        produto_nome: produto.nome,
-        quantidade: 1,
-        preco_custo: produto.preco_custo,
-        subtotal: produto.preco_custo,
-      }])
+  const numBR = (v: string) => parseFloat(String(v).replace(/\s/g, '').replace(',', '.'))
+
+  // Fornecedores já usados e produtos já comprados de cada um (para lançar mais rápido)
+  const fornecedoresUsados = Array.from(new Set(compras.map(c => String(c.fornecedor || '').trim()).filter(Boolean))).sort()
+  const historicoFornecedor = (() => {
+    const alvo = normalizarBusca(fornecedor).trim()
+    if (!alvo) return [] as { produto: ProdutoEstoque; custo: number; vezes: number }[]
+    const mapa = new Map<string, { produto: ProdutoEstoque; custo: number; vezes: number }>()
+    for (const c of compras) {   // já vem da mais recente para a mais antiga
+      if (normalizarBusca(c.fornecedor).trim() !== alvo) continue
+      for (const it of (c.items || []) as any[]) {
+        const prod = produtos.find(p => p.id === it.produto_id)
+        if (!prod) continue
+        const ja = mapa.get(prod.id)
+        if (ja) ja.vezes++
+        else mapa.set(prod.id, { produto: prod, custo: Number(it.preco_custo) || 0, vezes: 1 })
+      }
     }
-    setSearchProduto(''); setShowProdutoDropdown(false)
+    return Array.from(mapa.values()).sort((a, b) => a.produto.nome.localeCompare(b.produto.nome))
+  })()
+
+  const escolherProduto = (produto: ProdutoEstoque, custoSugerido?: number) => {
+    const custo = custoSugerido ?? (Number(produto.preco_custo) || 0)
+    setPendente({ produto, qtd: '', custo: custo ? String(custo) : '' })
+    setSearchProduto(''); setShowProdutoDropdown(false); setDestaque(0)
+  }
+  // Ao escolher um produto, o cursor vai direto para a quantidade
+  const pendenteId = pendente ? pendente.produto.id + ':' + (pendente.qtd === '' ? 'novo' : 'em') : ''
+  useEffect(() => {
+    if (pendente && pendente.qtd === '') { const t = setTimeout(() => qtdRef.current?.focus(), 30); return () => clearTimeout(t) }
+  }, [pendenteId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const confirmarPendente = () => {
+    if (!pendente) return
+    const qtd = Math.round(numBR(pendente.qtd))
+    const custo = numBR(pendente.custo)
+    if (!(qtd > 0)) { toast.error('Informe a quantidade'); qtdRef.current?.focus(); return }
+    if (!(custo >= 0)) { toast.error('Informe o custo'); custoRef.current?.focus(); return }
+    const p = pendente.produto
+    setItems(prev => {
+      const ex = prev.find(i => i.produto_id === p.id)
+      if (ex) return prev.map(i => i.produto_id === p.id ? { ...i, quantidade: i.quantidade + qtd, preco_custo: custo, subtotal: (i.quantidade + qtd) * custo } : i)
+      return [...prev, { tempId: crypto.randomUUID(), produto_id: p.id, produto_nome: p.nome, quantidade: qtd, preco_custo: custo, subtotal: qtd * custo }]
+    })
+    setPendente(null)
+    setTimeout(() => buscaRef.current?.focus(), 30)
   }
 
   const updateItemQty = (tempId: string, qty: number) => {
@@ -387,12 +428,14 @@ export function Compras() {
           numero_nota: numeroNota,
           data_compra: dataCompraTs,
           data_vencimento: dataVencTs,
-          items: items.map(({ tempId, ...i }) => i),
+          items: items.map(({ tempId, ...i }) => ({ ...i, custo_final: Math.round(i.preco_custo * fatorCusto * 100) / 100 })),
           total,
+          subtotal_itens: subtotalItens,
+          frete: valorBR(frete), acrescimo: valorBR(acrescimo), desconto: valorBR(desconto),
           updated_at: Timestamp.now(),
         })
         toast.success('Compra atualizada!')
-        setView('list'); setFornecedor(''); setNumeroNota(''); setDataVencimento(''); setItems([]); setPdfFile(null); setEditingId(null)
+        setView('list'); setFornecedor(''); setNumeroNota(''); setDataVencimento(''); setItems([]); setFrete(''); setAcrescimo(''); setDesconto(''); setPdfFile(null); setEditingId(null)
         fetchCompras()
         setSaving(false)
         return
@@ -405,8 +448,10 @@ export function Compras() {
         numero_nota: numeroNota,
         data_compra: dataCompraTs,
         data_vencimento: dataVencTs,
-        items: items.map(({ tempId, ...i }) => i),
+        items: items.map(({ tempId, ...i }) => ({ ...i, custo_final: Math.round(i.preco_custo * fatorCusto * 100) / 100 })),
         total,
+        subtotal_itens: subtotalItens,
+        frete: valorBR(frete), acrescimo: valorBR(acrescimo), desconto: valorBR(desconto),
         status: 'pendente' as const,
         admin_id: user?.uid || '',
         created_at: Timestamp.now(),
@@ -425,8 +470,8 @@ export function Compras() {
           const custoAtual = prodData.preco_custo || 0
           const novaQtd = qtdAtual + item.quantidade
           const novoCustoMedio = qtdAtual > 0
-            ? ((qtdAtual * custoAtual) + (item.quantidade * item.preco_custo)) / novaQtd
-            : item.preco_custo
+            ? ((qtdAtual * custoAtual) + (item.quantidade * item.preco_custo * fatorCusto)) / novaQtd
+            : item.preco_custo * fatorCusto
 
           await updateDoc(prodRef, {
             estoque: novaQtd,
@@ -480,7 +525,7 @@ export function Compras() {
 
       toast.success(`Compra ${numero} registrada! Estoque atualizado.`)
       setView('list')
-      setFornecedor(''); setNumeroNota(''); setDataVencimento(''); setItems([])
+      setFornecedor(''); setNumeroNota(''); setDataVencimento(''); setItems([]); setFrete(''); setAcrescimo(''); setDesconto('')
       setPdfFile(null); setEditingId(null)
       fetchCompras()
     } catch (err) {
@@ -517,6 +562,8 @@ export function Compras() {
     setDataCompra(compra.data_compra?.toDate ? compra.data_compra.toDate().toISOString().split('T')[0] : compra.data_compra)
     setDataVencimento(compra.data_vencimento?.toDate ? compra.data_vencimento.toDate().toISOString().split('T')[0] : '')
     setItems((compra.items || []).map((i: any) => ({ ...i, tempId: crypto.randomUUID() })))
+    const c: any = compra
+    setFrete(c.frete ? String(c.frete) : ''); setAcrescimo(c.acrescimo ? String(c.acrescimo) : ''); setDesconto(c.desconto ? String(c.desconto) : '')
     setView('form')
   }
 
@@ -598,7 +645,8 @@ export function Compras() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Fornecedor *</label>
-              <input value={fornecedor} onChange={e => setFornecedor(e.target.value)} placeholder="Nome do fornecedor" className="w-full px-3 py-2 rounded-xl border border-gray-200 text-gray-900 focus:outline-none focus:border-[#6F2738]" />
+              <input value={fornecedor} onChange={e => setFornecedor(e.target.value)} list="fornecedores-usados" placeholder="Nome do fornecedor" className="w-full px-3 py-2 rounded-xl border border-gray-200 text-gray-900 focus:outline-none focus:border-[#6F2738]" />
+              <datalist id="fornecedores-usados">{fornecedoresUsados.map(f => <option key={f} value={f} />)}</datalist>
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Nº Nota / Referência</label>
@@ -625,16 +673,24 @@ export function Compras() {
           <div className="relative mb-4">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <input
+              ref={buscaRef}
               value={searchProduto}
-              onChange={e => { setSearchProduto(e.target.value); setShowProdutoDropdown(e.target.value.length > 0) }}
+              onChange={e => { setSearchProduto(e.target.value); setShowProdutoDropdown(e.target.value.length > 0); setDestaque(0) }}
               onFocus={() => searchProduto && setShowProdutoDropdown(true)}
+              onKeyDown={e => {
+                if (!showProdutoDropdown || produtosFiltrados.length === 0) return
+                if (e.key === 'ArrowDown') { e.preventDefault(); setDestaque(d => Math.min(d + 1, produtosFiltrados.length - 1)) }
+                else if (e.key === 'ArrowUp') { e.preventDefault(); setDestaque(d => Math.max(d - 1, 0)) }
+                else if (e.key === 'Enter') { e.preventDefault(); escolherProduto(produtosFiltrados[Math.min(destaque, produtosFiltrados.length - 1)]) }
+                else if (e.key === 'Escape') setShowProdutoDropdown(false)
+              }}
               placeholder="Buscar produto para adicionar..."
               className="w-full pl-9 pr-4 py-2 rounded-xl border border-gray-200 text-gray-900 focus:outline-none focus:border-[#6F2738]"
             />
             {showProdutoDropdown && produtosFiltrados.length > 0 && (
               <div className="absolute top-full left-0 right-0 z-20 bg-white border border-gray-200 rounded-xl shadow-lg mt-1 max-h-48 overflow-y-auto">
-                {produtosFiltrados.map(p => (
-                  <button key={p.id} onClick={() => addProduto(p)} className="w-full px-4 py-2.5 text-left hover:bg-gray-50 flex items-center justify-between">
+                {produtosFiltrados.map((p, idx) => (
+                  <button key={p.id} onClick={() => escolherProduto(p)} onMouseEnter={() => setDestaque(idx)} className={`w-full px-4 py-2.5 text-left hover:bg-gray-50 flex items-center justify-between ${idx === destaque ? 'bg-gray-100' : ''}`}>
                     <span className="text-gray-900 text-sm">{p.nome}</span>
                     <span className="text-xs text-gray-400">Custo: {formatCurrency(p.preco_custo)} | Estoque: {p.quantidade}</span>
                   </button>
@@ -642,6 +698,47 @@ export function Compras() {
               </div>
             )}
           </div>
+
+          {historicoFornecedor.length > 0 && (
+            <div className="mb-4">
+              <p className="text-xs font-medium text-gray-600 mb-2">Já comprados de {fornecedor.trim()} ({historicoFornecedor.length}). Clique para adicionar:</p>
+              <div className="flex flex-wrap gap-1.5 max-h-44 overflow-y-auto">
+                {historicoFornecedor.map(h => {
+                  const naLista = items.some(i => i.produto_id === h.produto.id)
+                  return (
+                    <button key={h.produto.id} type="button" onClick={() => escolherProduto(h.produto, h.custo)}
+                      className={`text-xs px-2.5 py-1.5 rounded-lg border text-left ${naLista ? 'bg-green-50 border-green-300 text-green-800' : 'bg-white border-gray-200 text-gray-700 hover:border-[#6F2738]'}`}
+                      title={`Último custo: ${formatCurrency(h.custo)}`}>
+                      {naLista ? '✓ ' : ''}{h.produto.nome} <span className="text-gray-400">· {formatCurrency(h.custo)}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {pendente && (
+            <div className="mb-4 p-3 rounded-xl border-2 border-[#6F2738]/40 bg-[#6F2738]/5">
+              <p className="text-sm font-semibold text-gray-900 mb-2 break-words">{pendente.produto.nome}</p>
+              <div className="flex flex-wrap items-end gap-2">
+                <label className="text-xs text-gray-600">Quantidade
+                  <input ref={qtdRef} inputMode="numeric" value={pendente.qtd} placeholder="0"
+                    onChange={e => setPendente({ ...pendente, qtd: e.target.value })}
+                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); custoRef.current?.focus(); custoRef.current?.select() } if (e.key === 'Escape') setPendente(null) }}
+                    className="block w-24 mt-1 px-2 py-2 rounded-lg border border-gray-300 text-center text-gray-900 focus:outline-none focus:border-[#6F2738]" />
+                </label>
+                <label className="text-xs text-gray-600">Custo unit. ($)
+                  <input ref={custoRef} inputMode="decimal" value={pendente.custo} placeholder="0,00"
+                    onChange={e => setPendente({ ...pendente, custo: e.target.value })}
+                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); confirmarPendente() } if (e.key === 'Escape') setPendente(null) }}
+                    className="block w-28 mt-1 px-2 py-2 rounded-lg border border-gray-300 text-center text-gray-900 focus:outline-none focus:border-[#6F2738]" />
+                </label>
+                <button onClick={confirmarPendente} className="px-4 py-2 rounded-lg bg-[#6F2738] text-white text-sm font-semibold hover:bg-[#4A1A26]">Adicionar</button>
+                <button onClick={() => setPendente(null)} className="px-3 py-2 rounded-lg border border-gray-200 text-gray-600 text-sm">Cancelar</button>
+              </div>
+              <p className="text-[11px] text-gray-500 mt-2">Dica: digite a quantidade, Enter, o custo, Enter. O item entra na lista e você já pode buscar o próximo.</p>
+            </div>
+          )}
 
           {items.length === 0 ? (
             <p className="text-gray-400 text-sm text-center py-6">Nenhum produto adicionado</p>
@@ -685,6 +782,23 @@ export function Compras() {
         </div>
 
         <div className="bg-white rounded-xl border border-gray-200 p-5 shadow-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
+            {([['Frete', frete, setFrete], ['Acréscimo', acrescimo, setAcrescimo], ['Desconto', desconto, setDesconto]] as const).map(([rot, val, set]) => (
+              <label key={rot} className="text-xs font-medium text-gray-600">{rot} da nota ($)
+                <input inputMode="decimal" value={val} onChange={e => set(e.target.value)} placeholder="0,00"
+                  className="block w-full mt-1 px-3 py-2 rounded-xl border border-gray-200 text-gray-900 focus:outline-none focus:border-[#6F2738]" />
+              </label>
+            ))}
+          </div>
+          {(valorBR(frete) > 0 || valorBR(acrescimo) > 0 || valorBR(desconto) > 0) && (
+            <div className="text-sm text-gray-600 space-y-1 mb-3 border-b border-gray-100 pb-3">
+              <div className="flex justify-between"><span>Produtos</span><span>{formatCurrency(subtotalItens)}</span></div>
+              {valorBR(frete) > 0 && <div className="flex justify-between"><span>+ Frete</span><span>{formatCurrency(valorBR(frete))}</span></div>}
+              {valorBR(acrescimo) > 0 && <div className="flex justify-between"><span>+ Acréscimo</span><span>{formatCurrency(valorBR(acrescimo))}</span></div>}
+              {valorBR(desconto) > 0 && <div className="flex justify-between text-green-700"><span>− Desconto</span><span>{formatCurrency(valorBR(desconto))}</span></div>}
+              <p className="text-xs text-gray-400">O custo de cada produto passa a ser {fatorCusto >= 1 ? '+' : ''}{((fatorCusto - 1) * 100).toFixed(1)}% (frete, acréscimo e desconto divididos proporcionalmente ao valor).</p>
+            </div>
+          )}
           <div className="flex justify-between items-center text-lg font-bold text-gray-900">
             <span>Total da Compra</span>
             <span className="text-[#6F2738]">{formatCurrency(total)}</span>
@@ -695,7 +809,7 @@ export function Compras() {
         </div>
 
         <div className="flex gap-3 justify-end">
-          <button onClick={() => { setView('list'); setEditingId(null); setFornecedor(''); setNumeroNota(''); setDataVencimento(''); setItems([]); setPdfFile(null); }} className="px-5 py-2.5 rounded-xl border border-gray-200 text-gray-600 text-sm hover:bg-gray-50">Cancelar</button>
+          <button onClick={() => { setView('list'); setEditingId(null); setFornecedor(''); setNumeroNota(''); setDataVencimento(''); setItems([]); setFrete(''); setAcrescimo(''); setDesconto(''); setPdfFile(null); }} className="px-5 py-2.5 rounded-xl border border-gray-200 text-gray-600 text-sm hover:bg-gray-50">Cancelar</button>
           <button onClick={handleSave} disabled={saving} className="px-6 py-2.5 rounded-xl bg-[#6F2738] text-white text-sm font-medium hover:bg-[#b8911f] disabled:opacity-60 flex items-center gap-2">
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShoppingCart className="w-4 h-4" />}
             {saving ? 'Salvando...' : 'Registrar Compra'}
