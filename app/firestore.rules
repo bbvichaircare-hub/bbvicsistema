@@ -146,9 +146,15 @@ service cloud.firestore {
     // ============================================
     // COLEÇÃO: INVOICES (FATURAS)
     // ============================================
+    // Permissão "Enviar rastreio em todas as faturas" (users.rastreio_todas == true)
+    function temRastreioTodas() {
+      return isUserActive() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('rastreio_todas', false) == true;
+    }
+
     match /invoices/{invoiceId} {
       // Leitura: Admin (ou acesso total) vê todas, vendedor vê apenas as suas
-      allow read: if isAdminOuAcessoTotal() ||
+      allow read: if isAdminOuAcessoTotal() || temRastreioTodas() ||
                     (isVendedor() && resource.data.vendedor_id == request.auth.uid);
 
       // Criação: Vendedor só pode criar fatura para si mesmo
@@ -160,6 +166,10 @@ service cloud.firestore {
       // Atualização: Admin pode tudo, vendedor só as suas e não pode mudar vendedor_id
       // Vendedor NÃO pode editar vendas com status 'pago' ou 'cancelado'
       allow update: if isAdmin() ||
+                      // Rastreio: só os campos de envio/entrega, em qualquer fatura
+                      (temRastreioTodas() &&
+                       request.resource.data.diff(resource.data).affectedKeys()
+                         .hasOnly(['status_entrega', 'tipo_entrega', 'tracking_url', 'data_envio_entrega', 'data_entregue', 'updated_at'])) ||
                       (isVendedor() && resource.data.vendedor_id == request.auth.uid &&
                        request.resource.data.vendedor_id == resource.data.vendedor_id &&
                        validarCamposCriticosInvoice() &&
