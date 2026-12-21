@@ -1,4 +1,5 @@
 import jsPDF from 'jspdf'
+import { AVISO_REAJUSTE_PT, AVISO_REAJUSTE_EN } from './avisos'
 import autoTable from 'jspdf-autotable'
 
 function fmt(v: number) {
@@ -274,6 +275,11 @@ async function buildPDF(doc: PDFDoc, tipo: 'FATURA' | 'ORCAMENTO', empresa?: Emp
       pdf.setTextColor(p.status === 'pago' ? 34 : 20, p.status === 'pago' ? 139 : 20, p.status === 'pago' ? 34 : 20)
       pdf.text(fmt(p.valor), R, ty, { align: 'right' }); ty += 5
     })
+    // Aviso de reajuste (só em fatura parcelada)
+    ty += 2
+    pdf.setFont('helvetica', 'italic'); pdf.setFontSize(7); pdf.setTextColor(150, 30, 30)
+    const aviso = [...pdf.splitTextToSize(AVISO_REAJUSTE_PT, R - totX), ...pdf.splitTextToSize(AVISO_REAJUSTE_EN, R - totX)]
+    pdf.text(aviso, totX, ty); ty += aviso.length * 3.5
   }
 
   // ── NOTES left side

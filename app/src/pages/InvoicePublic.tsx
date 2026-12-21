@@ -1,4 +1,5 @@
 ﻿import { useEffect, useState } from 'react'
+import { AVISO_REAJUSTE_PT, AVISO_REAJUSTE_EN } from '@/lib/avisos'
 import { useParams } from 'react-router-dom'
 import { collection, query, where, getDocs, updateDoc, doc, increment, Timestamp, addDoc, getDoc } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
@@ -417,6 +418,9 @@ export function InvoicePublic() {
                 )
               })}
             </div>
+            <p className="mt-3 text-xs text-red-700 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+              {AVISO_REAJUSTE_PT}<br /><span className="text-red-600/80">{AVISO_REAJUSTE_EN}</span>
+            </p>
           </div>
         )}
 
