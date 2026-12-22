@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { collection, getDocs, query, where } from 'firebase/firestore';
+import { collection, getDocs, query, where, Timestamp } from 'firebase/firestore';
 import type { ReactNode } from 'react';
 import { db } from '@/lib/firebase';
 import { X, AlertTriangle, Download } from 'lucide-react';
@@ -48,6 +48,8 @@ export function ExtratoProdutoModal({ produto, onClose }: { produto: { id: strin
   const [movs, setMovs] = useState<Mov[] | null>(null);
   const [erro, setErro] = useState('');
   const [nomes, setNomes] = useState<Record<string, string>>({});
+  // Vendas antigas gravaram só "Venda via fatura" (sem número): fatura achada pelo horário
+  const [porHorario, setPorHorario] = useState<Record<string, string>>({});
 
   useEffect(() => {
     getDocs(query(collection(db, 'movimentos_estoque'), where('produto_id', '==', produto.id)))
@@ -64,9 +66,32 @@ export function ExtratoProdutoModal({ produto, onClose }: { produto: { id: strin
           const x = d.data() as any; const pn = String(x.cliente_nome || '').trim().split(/\s+/)[0];
           if (x.numero && pn) mapa[x.numero] = pn;
         })))).then(() => setNomes(mapa)).catch(() => {});
+        achar_por_horario(lista).then(setPorHorario).catch(() => {});
       })
       .catch(e => { console.error(e); setErro('Não foi possível carregar o extrato.'); });
   }, [produto.id]);
+
+  // Para cada venda sem número, procura a fatura criada até 3 min antes/depois que tenha este produto
+  const achar_por_horario = async (lista: Mov[]): Promise<Record<string, string>> => {
+    const res: Record<string, string> = {};
+    const alvo = lista.filter(m => m.tipo === 'venda' && /^Venda via fatura/.test(String(m.observacao || '')) && !/INV-/.test(String(m.observacao || ''))).slice(0, 60);
+    const kitDe = (o?: string) => (String(o || '').match(/\(kit: (.+)\)$/) || [])[1];
+    await Promise.all(alvo.map(async m => {
+      const d = quando(m); if (!d) return;
+      const sn = await getDocs(query(collection(db, 'invoices'),
+        where('created_at', '>=', Timestamp.fromMillis(d.getTime() - 180000)),
+        where('created_at', '<=', Timestamp.fromMillis(d.getTime() + 180000))));
+      const kit = kitDe(m.observacao);
+      const cands = sn.docs.map(x => x.data() as any).filter(f => (f.items || []).some((it: any) =>
+        kit ? String(it.produto_nome || it.nome || '') === kit : it.produto_id === produto.id));
+      if (cands.length === 0) return;
+      const t = (f: any) => Math.abs((f.created_at?.toMillis?.() || 0) - d.getTime());
+      const f = cands.sort((a, b) => t(a) - t(b))[0];
+      const pn = String(f.cliente_nome || '').trim().split(/\s+/)[0];
+      res[m.id] = `${f.numero || ''}${pn ? ` (${pn})` : ''}`.trim();
+    }));
+    return res;
+  };
 
   // Duas linhas iguais (mesmo minuto, tipo, quantidade, saldo e observação) = gravação em dobro
   const chave = (m: Mov) => {
@@ -79,7 +104,11 @@ export function ExtratoProdutoModal({ produto, onClose }: { produto: { id: strin
 
   const fmt = (d: Date | null) => d ? d.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
   // Mostra "INV-123 (Maria)" quando a observação ainda não traz o nome
-  const obsComNome = (o?: string): string => String(o || '').replace(/(INV-[\w-]+)(?! \()/g, (n) => nomes[n] ? `${n} (${nomes[n]})` : n);
+  const obsComNome = (o?: string, id?: string): string => {
+    const base = String(o || '').replace(/(INV-[\w-]+)(?! \()/g, (n) => nomes[n] ? `${n} (${nomes[n]})` : n);
+    const extra = id ? porHorario[id] : '';
+    return extra ? base.replace(/^Venda via fatura/, `Venda via fatura ${extra}`) : base;
+  };
 
   // Saldo que já existia antes do primeiro registro (estoque lançado no sistema)
   const maisAntigo = movs && movs.length ? movs[movs.length - 1] : null;
@@ -104,7 +133,7 @@ export function ExtratoProdutoModal({ produto, onClose }: { produto: { id: strin
       Movimento: variacao(m),
       'Estoque antes': m.estoque_antes ?? '',
       'Estoque depois': m.estoque_depois ?? '',
-      Observação: obsComNome(m.observacao),
+      Observação: obsComNome(m.observacao, m.id),
       Suspeito: contagem[chave(m)] > 1 ? 'possível duplicado' : '',
     }));
     const wb = XLSX.utils.book_new();
@@ -158,10 +187,10 @@ export function ExtratoProdutoModal({ produto, onClose }: { produto: { id: strin
                   return (
                     <tr key={m.id} className={susp ? 'bg-amber-50' : ''}>
                       <td className="px-2 py-2 text-gray-600 whitespace-nowrap align-top">{fmt(quando(m))}{susp && <AlertTriangle className="inline w-3 h-3 ml-1 text-amber-600" />}</td>
-                      <td className="px-2 py-2 align-top"><span className={`text-xs px-2 py-0.5 rounded-full ${tipoCls[m.tipo] || 'bg-gray-100 text-gray-600'}`}>{tipoLabel[m.tipo] || m.tipo}</span>{m.observacao && <p className="sm:hidden text-[11px] text-gray-500 mt-1">{obsComNome(m.observacao)}</p>}</td>
+                      <td className="px-2 py-2 align-top"><span className={`text-xs px-2 py-0.5 rounded-full ${tipoCls[m.tipo] || 'bg-gray-100 text-gray-600'}`}>{tipoLabel[m.tipo] || m.tipo}</span>{m.observacao && <p className="sm:hidden text-[11px] text-gray-500 mt-1">{obsComNome(m.observacao, m.id)}</p>}</td>
                       <td className={`px-2 py-2 text-center font-bold align-top ${v > 0 ? 'text-green-600' : v < 0 ? 'text-red-600' : 'text-gray-400'}`}>{v > 0 ? `+${v}` : v}</td>
                       <td className="px-2 py-2 text-center text-gray-600 whitespace-nowrap align-top">{m.estoque_antes ?? '?'} → <b>{m.estoque_depois ?? '?'}</b></td>
-                      <td className="px-2 py-2 text-xs text-gray-500 hidden sm:table-cell align-top">{obsComNome(m.observacao) || '—'}</td>
+                      <td className="px-2 py-2 text-xs text-gray-500 hidden sm:table-cell align-top">{obsComNome(m.observacao, m.id) || '—'}</td>
                     </tr>
                   );
                 })}
