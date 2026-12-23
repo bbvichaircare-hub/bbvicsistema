@@ -518,6 +518,7 @@ export function EstoqueAvancado() {
             estoque: COL.estoque ? Math.round(num(r[COL.estoque])) : 0,
             estoque_minimo: COL.minimo ? Math.round(num(r[COL.minimo])) : 0,
             unidade: COL.unidade ? String(r[COL.unidade] || 'un').trim() : 'un',
+            ...(COL.codigoNovo && !vazio(r[COL.codigoNovo]) ? { codigo_fornecedor: String(r[COL.codigoNovo]).trim() } : {}),
             ativo: true, admin_id: user?.uid, created_at: Timestamp.now(), updated_at: Timestamp.now(),
           })
           if (estoqueIni > 0) {
