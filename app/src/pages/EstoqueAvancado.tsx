@@ -387,9 +387,13 @@ export function EstoqueAvancado() {
         custo: acharCol('Preco Custo', 'Preço Custo', 'Preco Custo ($)', 'Preço Custo ($)', 'PreCo Custo ($)', 'preco_custo', 'custo', 'cost'),
         categoria: acharCol('Categoria', 'category'),
         unidade: acharCol('Unidade', 'unit'),
+        nomeNovo: acharCol('Nome novo', 'Nome corrigido'),
+        codigoNovo: acharCol('Codigo novo', 'Código novo'),
+        ativo: acharCol('Ativo'),
+        contadoEm: acharCol('Contado em', 'Contagem em', 'Data da contagem'),
       }
       if (!COL.id && !COL.codigo && !COL.nome) { toast.error('A planilha precisa de uma coluna ID, Código ou Nome.'); return; }
-      const mudaveis = (['estoque', 'minimo', 'venda', 'custo', 'categoria', 'unidade'] as const).filter(k => COL[k])
+      const mudaveis = (['estoque', 'minimo', 'venda', 'custo', 'categoria', 'unidade', 'nomeNovo', 'codigoNovo', 'ativo'] as const).filter(k => COL[k])
       if (mudaveis.length === 0) { toast.error('Nenhuma coluna para atualizar (ex.: Estoque, Preço Venda, Categoria).'); return; }
 
       toast.info('Lendo produtos do sistema...')
@@ -400,6 +404,29 @@ export function EstoqueAvancado() {
       const porNome = indexar(p => norm(p.nome))
       const vazio = (v: any) => v === undefined || v === null || String(v).trim() === ''
       const num = (v: any) => cleanNum(v)
+
+      // Contagem feita antes da importação: desconta o que mexeu no estoque depois dela
+      // (vendas, entradas, ajustes), para o estoque lançado ficar certo hoje.
+      const depoisDaContagem = new Map<string, number>()
+      let contadoEmTxt = ''
+      if (COL.contadoEm) {
+        const v = rows.map(r => r[COL.contadoEm!]).find(x => !vazio(x))
+        if (v !== undefined) {
+          const m = String(v).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/)
+          const quando = m ? new Date(+m[3], +m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0)) : (v instanceof Date ? v : new Date(String(v)))
+          if (isNaN(quando.getTime())) { toast.error('Não entendi a data em "Contado em". Use dd/mm/aaaa hh:mm.'); return }
+          contadoEmTxt = quando.toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+          const ms = await getDocs(query(collection(db, 'movimentos_estoque'), where('created_at', '>=', Timestamp.fromDate(quando))))
+          ms.docs.forEach(d => {
+            const x = d.data() as any
+            const q = Number(x.quantidade) || 0
+            const delta = x.tipo === 'venda' || x.tipo === 'saida' ? -q : x.tipo === 'entrada' ? q
+              : (typeof x.estoque_antes === 'number' && typeof x.estoque_depois === 'number' ? x.estoque_depois - x.estoque_antes : 0)
+            if (x.produto_id && delta) depoisDaContagem.set(x.produto_id, (depoisDaContagem.get(x.produto_id) || 0) + delta)
+          })
+        }
+      }
+      const descontados: string[] = []
 
       const updates: { p: any; dados: any; estoqueNovo?: number }[] = []
       const naoAchados: any[] = []
@@ -416,17 +443,35 @@ export function EstoqueAvancado() {
         if (!p) { naoAchados.push(row); continue }
         const dados: any = {}
         let estoqueNovo: number | undefined
-        if (COL.estoque && !vazio(row[COL.estoque])) { estoqueNovo = Math.round(num(row[COL.estoque])); if (estoqueNovo !== (Number(p.estoque) || 0)) dados.estoque = estoqueNovo; else estoqueNovo = undefined }
+        if (COL.estoque && !vazio(row[COL.estoque])) { estoqueNovo = Math.round(num(row[COL.estoque])); const dep = depoisDaContagem.get(p.id) || 0; if (dep) { descontados.push(`${p.nome}: ${estoqueNovo} ${dep < 0 ? '−' : '+'} ${Math.abs(dep)} = ${estoqueNovo + dep}`); estoqueNovo += dep }; if (estoqueNovo !== (Number(p.estoque) || 0)) dados.estoque = estoqueNovo; else estoqueNovo = undefined }
         if (COL.minimo && !vazio(row[COL.minimo])) dados.estoque_minimo = Math.round(num(row[COL.minimo]))
         if (COL.venda && !vazio(row[COL.venda])) { dados.preco_venda = num(row[COL.venda]); dados.preco = dados.preco_venda }
         if (COL.custo && !vazio(row[COL.custo])) dados.preco_custo = num(row[COL.custo])
         if (COL.categoria && !vazio(row[COL.categoria])) dados.categoria = String(row[COL.categoria]).trim()
         if (COL.unidade && !vazio(row[COL.unidade])) dados.unidade = String(row[COL.unidade]).trim()
+        if (COL.nomeNovo && !vazio(row[COL.nomeNovo])) {
+          const nn = String(row[COL.nomeNovo]).trim()
+          if (nn !== String(p.nome || '').trim()) {
+            // Não deixa dois produtos com o mesmo nome (evita cadastro duplicado)
+            const outro = (porNome.get(norm(nn)) || []).find((x: any) => x.id !== p.id)
+            if (outro) ambiguos.push(`${nn} (já existe outro produto com esse nome — nome não alterado)`)
+            else dados.nome = nn
+          }
+        }
+        if (COL.codigoNovo && !vazio(row[COL.codigoNovo])) {
+          const cn = String(row[COL.codigoNovo]).trim()
+          if (cn !== String(p.codigo_fornecedor || '').trim()) dados.codigo_fornecedor = cn
+        }
+        if (COL.ativo && !vazio(row[COL.ativo])) {
+          const a = norm(row[COL.ativo])
+          const ativo = !['nao', 'n', 'false', '0', 'excluir', 'inativo'].includes(a)
+          if (ativo !== (p.ativo !== false)) dados.ativo = ativo
+        }
         if (Object.keys(dados).length === 0) { semMudanca++; continue }
         updates.push({ p, dados, estoqueNovo })
       }
 
-      const nomesCol: Record<string, string> = { estoque: 'Estoque', minimo: 'Estoque mínimo', venda: 'Preço de venda', custo: 'Custo', categoria: 'Categoria', unidade: 'Unidade' }
+      const nomesCol: Record<string, string> = { estoque: 'Estoque', minimo: 'Estoque mínimo', venda: 'Preço de venda', custo: 'Custo', categoria: 'Categoria', unidade: 'Unidade', nomeNovo: 'Nome', codigoNovo: 'Código', ativo: 'Ativo (desativar produto)' }
       const resumo = [
         `Colunas que serão alteradas: ${mudaveis.map(k => nomesCol[k]).join(', ')}`,
         `(o resto do cadastro não muda; células vazias não mudam nada)`,
@@ -434,6 +479,7 @@ export function EstoqueAvancado() {
         `• ${updates.length} produto(s) serão atualizados`,
         `• ${semMudanca} sem mudança (mesmo valor ou célula vazia)`,
         naoAchados.length ? `• ${naoAchados.length} não encontrados (NÃO serão criados): ${naoAchados.slice(0, 8).map(r => r[COL.nome!] || r[COL.codigo!] || r[COL.id!]).join('; ')}${naoAchados.length > 8 ? '…' : ''}` : '',
+        contadoEmTxt ? `• Contagem de ${contadoEmTxt}: ${descontados.length} produto(s) tiveram movimento depois dela e foram corrigidos${descontados.length ? ':\n   ' + descontados.slice(0, 15).join('\n   ') + (descontados.length > 15 ? '\n   …' : '') : ''}` : '',
         ambiguos.length ? `• ${ambiguos.length} ambíguos (ignorados): ${ambiguos.slice(0, 5).join('; ')}${ambiguos.length > 5 ? '…' : ''}` : '',
         ``, `Confirmar?`,
       ].filter(l => l !== '').join('\n')
@@ -472,6 +518,7 @@ export function EstoqueAvancado() {
             estoque: COL.estoque ? Math.round(num(r[COL.estoque])) : 0,
             estoque_minimo: COL.minimo ? Math.round(num(r[COL.minimo])) : 0,
             unidade: COL.unidade ? String(r[COL.unidade] || 'un').trim() : 'un',
+            ...(COL.codigoNovo && !vazio(r[COL.codigoNovo]) ? { codigo_fornecedor: String(r[COL.codigoNovo]).trim() } : {}),
             ativo: true, admin_id: user?.uid, created_at: Timestamp.now(), updated_at: Timestamp.now(),
           })
           if (estoqueIni > 0) {
