@@ -428,6 +428,15 @@ export function InvoiceForm() {
     setMarkupInput('');
   };
 
+  // Parcelada: a fatura vence na data da última parcela (para as datas sempre baterem)
+  const vencimentoParaSalvar = (): string => {
+    if (parcelasAtivo && parcelas.length) {
+      const datas = parcelas.map(p => p.data).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d || '')).sort()
+      if (datas.length) return datas[datas.length - 1]
+    }
+    return dataVencimento
+  };
+
   const gerarParcelas = (n: number, totalVal?: number) => {
     const base = dataVencimento ? new Date(dataVencimento + 'T12:00:00') : new Date();
     const valorTotal = totalVal !== undefined ? totalVal : total;
@@ -476,7 +485,7 @@ export function InvoiceForm() {
     observacao_interna: observacaoInterna,
     taxa_envio: parseFloat(taxaEnvioInput) || 0,
     data_emissao: Timestamp.now(),
-    data_vencimento: Timestamp.fromDate(new Date(dataVencimento + 'T12:00:00')),
+    data_vencimento: Timestamp.fromDate(new Date(vencimentoParaSalvar() + 'T12:00:00')),
     vendedor_id: vendedorId || user?.uid || '',
     vendedor_nome: vendedorNome || (user as any)?.nome || '',
     public_token: token || uuidv4(),
@@ -559,7 +568,7 @@ export function InvoiceForm() {
           observacoes,
           observacao_interna: observacaoInterna,
           taxa_envio: parseFloat(taxaEnvioInput) || 0,
-          data_vencimento: Timestamp.fromDate(new Date(dataVencimento + 'T12:00:00')),
+          data_vencimento: Timestamp.fromDate(new Date(vencimentoParaSalvar() + 'T12:00:00')),
           vendedor_id: vendedorId || user?.uid || '',
           vendedor_nome: vendedorNome || (user as any)?.nome || '',
           parcelas_ativo: parcelasAtivo,
@@ -626,7 +635,7 @@ export function InvoiceForm() {
           observacoes,
           observacao_interna: observacaoInterna,
           taxa_envio: parseFloat(taxaEnvioInput) || 0,
-          data_vencimento: Timestamp.fromDate(new Date(dataVencimento + 'T12:00:00')),
+          data_vencimento: Timestamp.fromDate(new Date(vencimentoParaSalvar() + 'T12:00:00')),
           vendedor_id: vendedorId || user?.uid || '',
           vendedor_nome: vendedorNome || (user as any)?.nome || '',
           public_token: token,
@@ -805,7 +814,7 @@ export function InvoiceForm() {
       cliente_estado: (cliente as any)?.estado || '',
       cliente_cep: (cliente as any)?.cep || '',
       data_emissao: dataEmissao || new Date(),
-      data_vencimento: dataVencimento ? new Date(dataVencimento + 'T12:00:00') : undefined,
+      data_vencimento: vencimentoParaSalvar() ? new Date(vencimentoParaSalvar() + 'T12:00:00') : undefined,
       items: items.map(i => ({
         produto_nome: i.produto_nome,
         descricao: i.descricao,
@@ -1064,6 +1073,9 @@ export function InvoiceForm() {
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Data de Vencimento</label>
               <input type="date" value={dataVencimento} onChange={e => { setDataVencimento(e.target.value); setPaymentTerms('Personalizado'); setParcelas(prev => realinharDatasParcelas(prev, e.target.value)); }} className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-gray-900 focus:outline-none focus:border-[#6F2738]" />
+              {parcelasAtivo && parcelas.length > 0 && (
+                <p className="text-xs text-amber-700 mt-1">Fatura parcelada: vence pela data de cada parcela (em Parcelamento). Ao salvar, o vencimento da fatura fica {vencimentoParaSalvar() ? new Date(vencimentoParaSalvar() + 'T12:00:00').toLocaleDateString('pt-BR') : '—'} (última parcela).</p>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-3">

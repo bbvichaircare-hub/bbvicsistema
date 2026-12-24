@@ -1,4 +1,5 @@
 ﻿import { useState, useEffect } from 'react'
+import { vencimentoEfetivo } from '@/lib/faturas'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '@/contexts/AuthContext'
 import { collection, query, getDocs, where, doc, updateDoc, deleteField } from 'firebase/firestore'
@@ -577,7 +578,7 @@ export function Vendedores() {
                       {filtradas.map(inv => {
                         const sub = getSubtotal(inv)
                         const comissao = sub * (pct / 100)
-                        const venc = inv.data_vencimento || inv.vencimento || inv.data || inv.due_date
+                        const venc = vencimentoEfetivo(inv) || inv.data_vencimento || inv.vencimento || inv.due_date
                         return (
                           <tr key={inv.id} className="hover:bg-gray-50">
                             <td className="px-4 py-3 text-gray-700 whitespace-nowrap">{fmtDate(inv.data_emissao || inv.created_at)}</td>
