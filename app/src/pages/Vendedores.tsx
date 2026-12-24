@@ -154,6 +154,8 @@ export function Vendedores() {
   const [faturasVendedor, setFaturasVendedor] = useState<any[]>([])
   const [loadingFaturas, setLoadingFaturas] = useState(false)
   const [filterFaturasStatus, setFilterFaturasStatus] = useState('all')
+  const [filterFaturasMes, setFilterFaturasMes] = useState('all')
+  const [ordemFaturas, setOrdemFaturas] = useState<'recentes' | 'antigas'>('recentes')
 
   // Modal Clientes do Vendedor
   const [clientesModalVendedor, setClientesModalVendedor] = useState<User | null>(null)
@@ -172,6 +174,7 @@ export function Vendedores() {
     setLoadingFaturas(true)
     setFaturasVendedor([])
     setFilterFaturasStatus('all')
+    setFilterFaturasMes('all')
     try {
       const snap = await getDocs(query(collection(db, 'invoices'), where('vendedor_id', '==', (v as any).uid || (v as any).id || '')))
       setFaturasVendedor(snap.docs.map(d => ({ id: d.id, ...d.data() })))
@@ -503,7 +506,15 @@ export function Vendedores() {
         const STATUS_COLOR: Record<string, string> = { pago: 'bg-green-100 text-green-700', parcial: 'bg-yellow-100 text-yellow-700', atrasado: 'bg-red-100 text-red-700', enviado: 'bg-blue-100 text-blue-700', rascunho: 'bg-gray-100 text-gray-500', cancelado: 'bg-gray-200 text-gray-500', visualizado: 'bg-purple-100 text-purple-700', aguardando_confirmacao: 'bg-orange-100 text-orange-700' }
         const toDateF = (v: any): Date | null => { try { if (!v) return null; if (typeof v?.toDate === 'function') return v.toDate(); if (typeof v === 'object' && typeof v.seconds === 'number') return new Date(v.seconds * 1000); const s = String(v).trim(); const dm = s.match(/^(\d{2})\/(\d{2})\/(\d{4})/); if (dm) return new Date(`${dm[3]}-${dm[2]}-${dm[1]}T12:00:00`); const ym = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (ym) return new Date(`${ym[1]}-${ym[2]}-${ym[3]}T12:00:00`); return new Date(s) } catch { return null } }
         const fmtDate = (v: any) => { const d = toDateF(v); return d ? d.toLocaleDateString('pt-BR') : '—' }
-        const filtradas = filterFaturasStatus === 'all' ? faturasVendedor : faturasVendedor.filter(i => i.status === filterFaturasStatus)
+        // Data do pedido: emissão da fatura (ou criação, nas antigas)
+        const dataPedido = (i: any): Date | null => toDateF(i.data_emissao || i.created_at)
+        const chaveMes = (d: Date | null) => d ? `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` : ''
+        const nomeMes = (k: string) => { const [a, m] = k.split('-'); return new Date(+a, +m - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }) }
+        const mesesDisponiveis = Array.from(new Set(faturasVendedor.map(i => chaveMes(dataPedido(i))).filter(Boolean))).sort().reverse()
+        const filtradas = faturasVendedor
+          .filter(i => filterFaturasStatus === 'all' || i.status === filterFaturasStatus)
+          .filter(i => filterFaturasMes === 'all' || chaveMes(dataPedido(i)) === filterFaturasMes)
+          .sort((a, b) => { const da = dataPedido(a)?.getTime() || 0, db_ = dataPedido(b)?.getTime() || 0; return ordemFaturas === 'recentes' ? db_ - da : da - db_ })
         const totalFaturas = filtradas.reduce((s, i) => s + (i.total || 0), 0)
         const totalPago = filtradas.reduce((s, i) => s + (i.valor_pago || 0), 0)
         const totalComissaoModal = filtradas.reduce((s, i) => s + getSubtotal(i) * (pct / 100), 0)
@@ -519,7 +530,7 @@ export function Vendedores() {
                 <button onClick={() => setFaturasModalVendedor(null)} className="p-2 hover:bg-gray-100 rounded-xl"><X className="w-5 h-5" /></button>
               </div>
               {/* Filtro */}
-              <div className="px-5 py-3 border-b flex items-center gap-3">
+              <div className="px-5 py-3 border-b flex flex-wrap items-center gap-3">
                 <select value={filterFaturasStatus} onChange={e => setFilterFaturasStatus(e.target.value)} className="text-sm border border-gray-200 rounded-lg px-3 py-1.5 bg-white">
                   <option value="all">Todos</option>
                   <option value="enviado">Enviado</option>
@@ -530,6 +541,14 @@ export function Vendedores() {
                   <option value="visualizado">Visualizado</option>
                   <option value="rascunho">Rascunho</option>
                   <option value="cancelado">Cancelado</option>
+                </select>
+                <select value={filterFaturasMes} onChange={e => setFilterFaturasMes(e.target.value)} className="text-sm border border-gray-200 rounded-lg px-3 py-1.5 bg-white capitalize">
+                  <option value="all">Todos os meses</option>
+                  {mesesDisponiveis.map(k => <option key={k} value={k}>{nomeMes(k)}</option>)}
+                </select>
+                <select value={ordemFaturas} onChange={e => setOrdemFaturas(e.target.value as any)} className="text-sm border border-gray-200 rounded-lg px-3 py-1.5 bg-white">
+                  <option value="recentes">Mais recentes primeiro</option>
+                  <option value="antigas">Mais antigas primeiro</option>
                 </select>
                 <span className="text-sm text-gray-400">{filtradas.length} fatura(s)</span>
               </div>
@@ -543,6 +562,7 @@ export function Vendedores() {
                   <table className="w-full text-sm">
                     <thead className="bg-gray-50 sticky top-0">
                       <tr>
+                        <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Data</th>
                         <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Fatura</th>
                         <th className="text-left px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Cliente</th>
                         <th className="text-right px-4 py-3 text-xs font-semibold text-gray-500 uppercase">Total</th>
@@ -560,6 +580,7 @@ export function Vendedores() {
                         const venc = inv.data_vencimento || inv.vencimento || inv.data || inv.due_date
                         return (
                           <tr key={inv.id} className="hover:bg-gray-50">
+                            <td className="px-4 py-3 text-gray-700 whitespace-nowrap">{fmtDate(inv.data_emissao || inv.created_at)}</td>
                             <td className="px-4 py-3 font-mono text-xs text-gray-500">{inv.numero || inv.id?.slice(0, 8)}</td>
                             <td className="px-4 py-3 font-medium text-gray-900">{inv.cliente_nome || '—'}</td>
                             <td className="px-4 py-3 text-right text-gray-700">{formatCurrencyV(inv.total)}</td>
