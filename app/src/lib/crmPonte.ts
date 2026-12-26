@@ -21,6 +21,8 @@ export interface CrmUsuario {
   uid: string
   nome: string
   admin: boolean
+  // CRM completo: vê todas as clientes como a dona, mas assina com o próprio nome (sem valores)
+  total?: boolean
 }
 
 // "clientes" -> "crm_clientes"; "data/users/X/abc" -> "crm_data/users/X/abc"
@@ -87,15 +89,20 @@ function refColecao(path: string, lim?: number): any {
   }
 }
 
+function primeiroNome(n: string) {
+  const p = String(n || '').trim().split(/\s+/)[0] || ''
+  return p ? p.charAt(0).toUpperCase() + p.slice(1).toLowerCase() : ''
+}
+
 export function criarPonteCrm(usuario: CrmUsuario) {
   const banco = {
     collection: (path: string) => refColecao(path),
     doc: (path: string) => refDoc(path),
   }
   const quem = {
-    isOwner: async () => usuario.admin,
+    isOwner: async () => usuario.admin || usuario.total === true,
     id: async () => usuario.uid,
-    me: async () => ({ name: usuario.nome, id: usuario.uid }),
+    me: async () => ({ name: usuario.nome, id: usuario.uid, crmNome: usuario.admin ? 'Julieth' : primeiroNome(usuario.nome) }),
   }
   return {
     use: async (k: string) => (k === 'db' ? banco : k === 'user' ? quem : null),

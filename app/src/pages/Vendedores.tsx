@@ -36,6 +36,7 @@ interface EditForm {
   permissoes: Permissao[]
   ver_todos_clientes: boolean
   crm_vendas: boolean
+  crm_total: boolean
   rastreio_todas: boolean
 }
 const fmt = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
@@ -201,7 +202,7 @@ export function Vendedores() {
   const [form, setForm] = useState<FormData>(emptyForm)
   const [editForm, setEditForm] = useState<EditForm>({
     nome: '', telefone: '', email: '', comissao_percentual: 10,
-    role: 'vendedor', permissoes: [], ver_todos_clientes: false, crm_vendas: false, rastreio_todas: false
+    role: 'vendedor', permissoes: [], ver_todos_clientes: false, crm_vendas: false, crm_total: false, rastreio_todas: false
   })
   const [showPwd, setShowPwd] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -291,6 +292,7 @@ export function Vendedores() {
         permissoes: editForm.role === 'personalizado' ? editForm.permissoes : undefined,
         ver_todos_clientes: editForm.ver_todos_clientes,
         crm_vendas: editForm.crm_vendas,
+        crm_total: editForm.crm_vendas && editForm.crm_total,
         rastreio_todas: editForm.rastreio_todas,
       })
       setEditingUser(null)
@@ -356,6 +358,7 @@ export function Vendedores() {
       permissoes: v.permissoes || [],
       ver_todos_clientes: v.ver_todos_clientes === true,
       crm_vendas: v.crm_vendas === true,
+      crm_total: (v as any).crm_total === true,
       rastreio_todas: v.rastreio_todas === true,
     })
     setEditingUser(v)
@@ -854,6 +857,19 @@ export function Vendedores() {
                   className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${editForm.crm_vendas ? 'bg-rose-700' : 'bg-gray-300'}`}
                 >
                   <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${editForm.crm_vendas ? 'translate-x-6' : 'translate-x-1'}`} />
+                </button>
+              </div>}
+              {CRM_VENDAS_LIBERADO && editForm.crm_vendas && <div className="flex items-center justify-between p-3 bg-rose-50 border border-rose-200 rounded-xl ml-4">
+                <div>
+                  <p className="text-sm font-medium text-rose-900">CRM completo (cartela da Julieth)</p>
+                  <p className="text-xs text-rose-700">Vê e atende todas as clientes do CRM, marcando próximo contato e observações no próprio nome. Não vê os valores financeiros.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditForm(f => ({ ...f, crm_total: !f.crm_total }))}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${editForm.crm_total ? 'bg-rose-700' : 'bg-gray-300'}`}
+                >
+                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${editForm.crm_total ? 'translate-x-6' : 'translate-x-1'}`} />
                 </button>
               </div>}
               {/* Tipo de Acesso */}

@@ -700,7 +700,7 @@ renderMe();renderAll();
   db.collection('leads').limit(1000).onSnapshot(s=>{leadsRaw=s.docs.map(d=>({id:d.id,...d.data()}));mergeRaw()},()=>{});
   db.collection('campanhas').onSnapshot(s=>{camps=s.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.ordem||99)-(b.ordem||99));campById=new Map(camps.map(c=>[c.id,c]));clients=raw.filter(d=>!d.excluido).map(mergeFin);byId=new Map(clients.map(c=>[c.id,c]));renderAll();refreshPanel()},fail);
   try{const u=await window.claude.use('user');SHOWV=!!(u&&await u.isOwner());if(u&&!SHOWV){try{const w=await u.me();ACCT=((w&&w.name)||'').trim().split(/\s+/)[0].toLowerCase()}catch(e){}}}catch(e){SHOWV=false}
-  if(SHOWV)setME('Julieth');NAMEREADY=true;renderMe();askName();
+  if(SHOWV){let mn='Julieth';try{const w=await (await window.claude.use('user')).me();if(w&&w.crmNome)mn=w.crmNome}catch(e){}setME(mn)}NAMEREADY=true;renderMe();askName();
   if(SHOWV)db.collection('fin').limit(1000).onSnapshot(s=>{fin=new Map(s.docs.map(d=>[d.id,d.data()]));rebuild()},()=>{});
   if(SHOWV){db.collection('clientes').limit(1000).onSnapshot(s=>{poolRaw=s.docs.map(d=>({id:d.id,...d.data()}));mergeRaw()},fail);
     db.collection('equipe').limit(100).onSnapshot(s=>{equipeReg=new Map(s.docs.map(d=>[d.id,d.data()]));for(const uid of equipeReg.keys())subUser(uid);if(tab==='equipe')renderEquipe();setTimeout(syncMoves,400)},()=>{});}
