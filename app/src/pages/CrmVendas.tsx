@@ -3,7 +3,7 @@
 // ============================================
 
 import { useEffect, useRef, useState } from 'react'
-import { collection, doc, getDocs, limit, query, writeBatch, where, Timestamp, runTransaction } from 'firebase/firestore'
+import { collection, doc, getDoc, getDocs, limit, query, writeBatch, where, Timestamp, runTransaction } from 'firebase/firestore'
 import { toast } from 'sonner'
 import { Upload, X, Loader2 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
@@ -27,14 +27,15 @@ export function CrmVendas() {
 
   useEffect(() => {
     if (!user) return
-    window.__bbvicCrm = criarPonteCrm({ uid: user.uid, nome: user.nome || '', admin: isAdmin })
+    const total = !isAdmin && (user as any).crm_total === true
+    window.__bbvicCrm = criarPonteCrm({ uid: user.uid, nome: user.nome || '', admin: isAdmin, total })
     // Admin: antes de abrir o CRM, manda para ele as faturas novas (o CRM processa ao abrir)
-    if (isAdmin) {
+    if (isAdmin || total) {
       const limite = new Promise(res => setTimeout(res, 8000))
       Promise.race([enviarVendasParaCrm().catch(e => console.error('sync CRM', e)), limite]).finally(() => setPronto(true))
     } else setPronto(true)
     return () => { delete window.__bbvicCrm }
-  }, [user?.uid, user?.nome, isAdmin])
+  }, [user?.uid, user?.nome, isAdmin, (user as any)?.crm_total])
 
   if (!pronto) return null
   return (
@@ -62,17 +63,20 @@ async function enviarVendasParaCrm() {
   if ((await getDocs(query(collection(db, 'crm_clientes'), limit(1)))).empty) return
   const marca = doc(db, 'crm_config', 'sync_vendas')
   const agora = new Date()
-  // Reserva o período numa transação (evita mandar a mesma venda duas vezes)
-  const desde: Date | null = await runTransaction(db, async t => {
-    const m = await t.get(marca)
-    const ate = m.exists() ? (m.data() as any).ate?.toDate?.() : new Date(INICIO_SYNC)
-    if (!ate || agora.getTime() - ate.getTime() < 5 * 60 * 1000) return null // no máximo a cada 5 min
-    t.set(marca, { ate: Timestamp.fromDate(agora) }, { merge: true })
-    return ate
-  })
-  if (!desde) return
+  const lerMarca = (m: any): Date | null => m.exists() ? (m.data() as any).ate?.toDate?.() || null : new Date(INICIO_SYNC)
+  const desde = lerMarca(await getDoc(marca))
+  if (!desde || agora.getTime() - desde.getTime() < 5 * 60 * 1000) return // no máximo a cada 5 min
+  // Lê as faturas primeiro: se não conseguir ler, o período não é marcado como enviado
   const snap = await getDocs(query(collection(db, 'invoices'),
     where('created_at', '>=', Timestamp.fromDate(desde)), where('created_at', '<', Timestamp.fromDate(agora))))
+  // Reserva o período numa transação (se outra pessoa já mandou, não manda de novo)
+  const reservado = await runTransaction(db, async t => {
+    const atual = lerMarca(await t.get(marca))
+    if (!atual || atual.getTime() !== desde.getTime()) return false
+    t.set(marca, { ate: Timestamp.fromDate(agora) }, { merge: true })
+    return true
+  })
+  if (!reservado) return
   const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   const N = (s: string) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
     .replace(/\*\*/g, ' ').replace(/[^A-Z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim()

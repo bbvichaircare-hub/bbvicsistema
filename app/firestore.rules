@@ -681,9 +681,18 @@ service cloud.firestore {
       );
     }
 
-    match /crm_clientes/{id} { allow read, write: if isAdmin(); }
+    // "CRM completo" (users.crm_total): atende toda a cartela da dona, sem ver valores (crm_fin)
+    function temCrmTotal() {
+      return isAdmin() || (
+        isUserActive() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('crm_vendas', false) == true &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('crm_total', false) == true
+      );
+    }
+
+    match /crm_clientes/{id} { allow read, write: if temCrmTotal(); }
     match /crm_fin/{id} { allow read, write: if isAdmin(); }
-    match /crm_importacoes/{id} { allow read, write: if isAdmin(); }
+    match /crm_importacoes/{id} { allow read, write: if temCrmTotal(); }
     match /crm_vinculos/{id} { allow read, write: if isAdmin(); }
     match /crm_campanhas/{id} {
       allow read: if temCrmVendas();
@@ -691,15 +700,15 @@ service cloud.firestore {
     }
     match /crm_config/{id} {
       allow read: if temCrmVendas();
-      allow write: if isAdmin();
+      allow write: if isAdmin() || (id == 'sync_vendas' && temCrmTotal());
     }
     match /crm_leads/{id} { allow read, write: if temCrmVendas(); }
     match /crm_equipe/{uid} {
-      allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid && temCrmVendas());
+      allow read: if temCrmTotal() || (request.auth != null && request.auth.uid == uid && temCrmVendas());
       allow write: if isAdmin() || (request.auth != null && request.auth.uid == uid && temCrmVendas());
     }
     match /crm_data/users/{uid}/{id} {
-      allow read, write: if isAdmin() || (request.auth != null && request.auth.uid == uid && temCrmVendas());
+      allow read, write: if temCrmTotal() || (request.auth != null && request.auth.uid == uid && temCrmVendas());
     }
 
     // ============================================
