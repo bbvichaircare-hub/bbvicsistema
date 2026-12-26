@@ -695,7 +695,8 @@ service cloud.firestore {
     }
 
     match /crm_clientes/{id} { allow read, write: if temCrmTotal(); }
-    match /crm_fin/{id} { allow read, write: if isAdmin(); }
+    // Valores: só a admin lê; quem tem CRM completo pode gravar o valor das faturas que sobem (sem ler)
+    match /crm_fin/{id} { allow read: if isAdmin(); allow write: if temCrmTotal(); }
     match /crm_importacoes/{id} { allow read, write: if temCrmTotal(); }
     match /crm_vinculos/{id} { allow read, write: if isAdmin(); }
     match /crm_campanhas/{id} {

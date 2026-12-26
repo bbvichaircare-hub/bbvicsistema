@@ -312,7 +312,7 @@ function splitPatch(id,patch){const sh={...patch},fp={};
       if(touched&&SHOWV){const tot=+(('total' in o0)?o0.total:cur.total)||0;const pg=(('pagamentos' in o0)?o0.pagamentos:cur.pagamentos)||[];o.quitada=tot>0&&pg.reduce((a,p)=>a+(+p.valor||0),0)>=tot}}
     sh.campanhas[cid]=o}}
   delete sh.total;return [sh,fp]}
-async function saveFin(id,fp){if(!SHOWV||!Object.keys(fp).length)return;if(fin.has(id))await db.doc('fin/'+id).update(fp);else await db.doc('fin/'+id).set(fp)}
+async function saveFin(id,fp){if(!SHOWV||!Object.keys(fp).length)return;await db.doc('fin/'+id).set(fp,{merge:true})}
 function vendas(cc){return Array.isArray(cc.vendas)?cc.vendas:[]}
 function brPend(cc){return vendas(cc).filter(v=>v.brinde&&!v.brindeEntregue).length}
 function statusOf(cid,cc){if(isCurso(cid)){const s=sitCurso(cc);const x=SC.find(z=>z[0]===s);return [x[1],x[2]]}const s=cc.status||'Não contatado';return [s,SVC[s]||'nao']}
@@ -722,6 +722,10 @@ function refreshPanel(){if(!sel||!byId.has(sel))return;const ae=document.activeE
  const N=s=>String(s||"").normalize("NFD").replace(/[̀-ͯ]/g,"").toUpperCase().replace(/\*\*/g," ").replace(/[^A-Z0-9 ]+/g," ").replace(/\s+/g," ").trim();
  const add30=s=>{const[y,m,d]=s.split("-").map(Number);const t=new Date(y,m-1,d+30);return t.getFullYear()+"-"+String(t.getMonth()+1).padStart(2,"0")+"-"+String(t.getDate()).padStart(2,"0")};
  const br=s=>s.slice(8,10)+"/"+s.slice(5,7);
+ /* Faturas do sistema viram vendas na campanha (aba Vendas e pagamentos); valor vai para fin */
+ const addFat=async(cid,camp,it)=>{const L=Array.isArray(camp.vendas)?camp.vendas:[];const tem=new Set(L.map(x=>x.vid));const vals={};
+  for(const f of (it.vendasFat||[])){const vid="fat_"+f.id;if(tem.has(vid))continue;L.unshift({vid,data:f.data,itens:{},descricao:"Fatura "+f.numero,pagamento:f.pagamento||"",brinde:false,brindeEntregue:false,quem:f.vend||it.vend,origem:"fatura"});vals[vid]=+f.total||0}
+  camp.vendas=L;if(Object.keys(vals).length){try{await db.doc("fin/"+cid).set({vendas:vals},{merge:true})}catch(e){console.warn("fin",e)}}};
  for(const P of pend){
   const imp=P.data();const pref=db.doc("importacoes/"+P.id);
   await pref.update({status:"processando",inicio:new Date().toISOString()});
@@ -745,6 +749,7 @@ function refreshPanel(){if(!sel||!byId.has(sel))return;const ae=document.activeE
     const rc=v.campanhas.recorrentes||{grupo:"",mensagem:msg,motivo:"",status:"Não contatado",vendas:[]};
     rc.grupo=moved.length?(moved.includes("leads")?"Nova cliente":"Reativada"):(rc.grupo||"Comprou recentemente");
     rc.status=moved.length?"Pedido feito":(rc.status||"Não contatado");rc.proximo=add30(it.ultima);rc.quemProximo=it.vend;if(!rc.mensagem)rc.mensagem=msg;
+    await addFat(c.id,rc,it);
     v.campanhas.recorrentes=rc;
     if(!v.ultimaCompra||it.ultima>v.ultimaCompra)v.ultimaCompra=it.ultima;
     if(moved.length&&/risco|inativ|parou|sem compra/i.test(v.segmento||""))v.segmento="2. Recorrente";
@@ -759,6 +764,7 @@ function refreshPanel(){if(!sel||!byId.has(sel))return;const ae=document.activeE
      obsCadastro:`Cadastrada pelo relatório de vendas ${imp.periodo}. Faltam telefone e endereço.`,
      campanhas:{recorrentes:{grupo:"Nova cliente",mensagem:msg,motivo:"",proximo:add30(it.ultima),quemProximo:it.vend,status:"Não contatado",vendas:[]}},
      historico:[{acao:`Cliente nova cadastrada · `+hist.acao,campanha:"recorrentes",quando:now,quem:"Julieth"}],atualizadoEm:now};
+    await addFat(id,v.campanhas.recorrentes,it);
     await db.doc("clientes/"+id).set(v);
     out.push({nome:it.nome,id,como:"",novo:true,vend:it.vend,total:it.total,saiu:[],prev:null});
    }
