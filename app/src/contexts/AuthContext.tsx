@@ -391,7 +391,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const getVendedores = async (): Promise<User[]> => {
-    const q = query(collection(db, 'users'), where('role', '==', 'vendedor'));
+    // Vendedor e acesso Personalizado podem ser responsáveis por vendas
+    const q = query(collection(db, 'users'), where('role', 'in', ['vendedor', 'personalizado']));
     const snapshot = await getDocs(q);
     return snapshot.docs.map(doc => ({
       uid: doc.id,
