@@ -58,6 +58,8 @@ export function CrmVendas() {
 // ele atualiza última compra, histórico e campanha "recorrentes" de cada cliente.
 const INICIO_SYNC = '2026-12-16T00:00:00' // o último relatório importado no CRM ia até 15/12
 async function enviarVendasParaCrm() {
+  // CRM ainda vazio (dados antigos não importados): espera a importação para não duplicar clientes
+  if ((await getDocs(query(collection(db, 'crm_clientes'), limit(1)))).empty) return
   const marca = doc(db, 'crm_config', 'sync_vendas')
   const agora = new Date()
   // Reserva o período numa transação (evita mandar a mesma venda duas vezes)
