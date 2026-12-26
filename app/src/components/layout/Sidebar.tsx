@@ -3,7 +3,7 @@ import {
   LayoutDashboard, Users, Package, Receipt, Settings, UserCircle,
   LogOut, Shield, ClipboardList, X, BarChart3,
   Calculator, Percent, TrendingDown,
-  TrendingUp, ShoppingCart, Calendar, Store, PackageCheck, Megaphone
+  TrendingUp, ShoppingCart, Calendar, PackageCheck, Megaphone
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import type { Permissao } from '@/types';
@@ -26,7 +26,6 @@ const vendorItems: { path: string; icon: any; label: string; perm?: Permissao; s
   { path: '/invoices',   icon: Receipt,         label: 'Faturas',       perm: 'faturas' },
   { path: '/agenda',     icon: Calendar,        label: 'Agenda',        perm: 'agenda' },
   { path: '/produtos',   icon: Package,         label: 'Produtos',      soAdmin: true },
-  { path: '/crm',        icon: Store,           label: 'CRM - Visitas', perm: 'crm' },
   { path: '/crm-vendas', icon: Megaphone,       label: 'CRM - Vendas',  perm: 'crm_vendas' },
 ];
 
