@@ -132,11 +132,13 @@ export function InvoiceForm() {
   useEffect(() => {
     fetchClientes();
     fetchProdutos();
-    if (isAdmin) {
-      getVendedores().then(vs => setVendedores(vs as VendedorOpt[]));
-    }
     if (!isEditing) { generateInvoiceNumber(); applyPaymentTerms('Net 7 dias'); }
   }, []);
+
+  // Lista de vendedores: espera o login carregar (isAdmin pode chegar depois da abertura da tela)
+  useEffect(() => {
+    if (isAdmin) getVendedores().then(vs => setVendedores(vs as VendedorOpt[])).catch(() => {});
+  }, [isAdmin]);
 
   useEffect(() => {
     if (!isAdmin && user?.uid) {
