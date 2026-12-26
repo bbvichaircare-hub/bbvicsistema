@@ -104,10 +104,13 @@ async function enviarVendasParaCrm() {
     const primeiro = String(f.vendedor_nome || '').trim().split(/\s+/)[0] || ''
     const vend = primeiro ? primeiro.charAt(0).toUpperCase() + primeiro.slice(1).toLowerCase() : 'Julieth'
     const k = N(f.cliente_nome)
-    const c = porCliente.get(k) || { nome: String(f.cliente_nome).trim(), norm: k, datas: [] as string[], fats: 0, total: 0, ultima: '', vend }
+    const c = porCliente.get(k) || { nome: String(f.cliente_nome).trim(), norm: k, datas: [] as string[], fats: 0, total: 0, ultima: '', vend, vendasFat: [] as any[] }
     if (!c.datas.includes(dia)) c.datas.push(dia)
     c.fats++; c.total = Math.round((c.total + (Number(f.total) || 0)) * 100) / 100
     if (dia >= c.ultima) { c.ultima = dia; c.vend = vend }
+    // Cada fatura vira uma venda na aba "Vendas e pagamentos" do CRM
+    c.vendasFat.push({ id: d.id, numero: f.numero || '', data: dia, total: Number(f.total) || 0, vend,
+      pagamento: f.status === 'pago' ? (f.forma_pagamento_recebido || 'Pago') : 'A prazo' })
     porCliente.set(k, c)
   }
   const clientes = [...porCliente.values()].map(c => ({ ...c, datas: c.datas.sort() }))
