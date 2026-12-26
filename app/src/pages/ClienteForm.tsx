@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
-import { collection, addDoc, doc, getDoc, updateDoc, getDocs, Timestamp } from 'firebase/firestore';
+import { collection, addDoc, doc, getDoc, updateDoc, getDocs, Timestamp, query, where, writeBatch } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { toast } from 'sonner';
 import { Save, Loader2, ArrowLeft, User, Building2 } from 'lucide-react';
@@ -27,6 +27,7 @@ export function ClienteForm() {
   const [savedCliente, setSavedCliente] = useState<{id:string, nome:string} | null>(null);
   const [vendedores, setVendedores] = useState<VendedorOpt[]>([]);
   const [vendedorIdSelecionado, setVendedorIdSelecionado] = useState('');
+  const [vendedorOriginal, setVendedorOriginal] = useState('');
 
   const [formData, setFormData] = useState<Partial<Cliente>>({
     nome: '',
@@ -44,10 +45,12 @@ export function ClienteForm() {
 
   useEffect(() => {
     if (isEditing && id) fetchCliente(id);
-    if (isAdmin) {
-      getVendedores().then(vs => setVendedores(vs as VendedorOpt[]));
-    }
   }, [id]);
+
+  // Espera o login carregar (ao abrir a página direto pelo endereço, isAdmin chega depois)
+  useEffect(() => {
+    if (isAdmin) getVendedores().then(vs => setVendedores(vs as VendedorOpt[])).catch(() => {});
+  }, [isAdmin]);
 
   const fetchCliente = async (clienteId: string) => {
     try {
@@ -57,6 +60,7 @@ export function ClienteForm() {
         const data = docSnap.data() as any;
         setFormData(data as Cliente);
         if (data.vendedor_id) setVendedorIdSelecionado(data.vendedor_id);
+        setVendedorOriginal(data.vendedor_id || '');
       }
     } catch {
       toast.error('Erro ao carregar cliente');
@@ -127,6 +131,10 @@ export function ClienteForm() {
       if (isEditing && id) {
         await updateDoc(doc(db, 'clientes', id), clienteData);
         toast.success('Cliente atualizado!');
+        if (isAdmin && vendedorIdSelecionado && vendedorIdSelecionado !== vendedorOriginal) {
+          await passarVendasDoCliente(id, vendedorFinal!, vendedorNomeFinal || '');
+          setVendedorOriginal(vendedorIdSelecionado);
+        }
         setSavedCliente({ id, nome: formData.nome! });
       } else {
         const ref = await addDoc(collection(db, 'clientes'), { ...clienteData, created_at: Timestamp.now() });
@@ -137,6 +145,44 @@ export function ClienteForm() {
       toast.error('Erro ao salvar cliente');
     } finally {
       setSaving(false);
+    }
+  };
+
+  // Ao trocar o vendedor do cliente: oferece passar para ele as faturas e orçamentos desse cliente
+  // que estão sem vendedor ou no nome de um administrador. Vendas de outros vendedores não mudam.
+  const passarVendasDoCliente = async (clienteId: string, novoId: string, novoNome: string) => {
+    try {
+      const daEquipe = new Set(vendedores.map(v => v.uid));
+      const semDono = (vid: any) => !vid || !daEquipe.has(String(vid));
+      const [fs, os] = await Promise.all([
+        getDocs(query(collection(db, 'invoices'), where('cliente_id', '==', clienteId))),
+        getDocs(query(collection(db, 'estimates'), where('cliente_id', '==', clienteId))),
+      ]);
+      const faturas = fs.docs.filter(d => d.data().vendedor_id !== novoId && semDono(d.data().vendedor_id));
+      const orcs = os.docs.filter(d => d.data().vendedor_id !== novoId && semDono(d.data().vendedor_id));
+      if (!faturas.length && !orcs.length) return;
+      const outras = fs.docs.filter(d => d.data().vendedor_id !== novoId && !semDono(d.data().vendedor_id)).length;
+      const ok = window.confirm(
+        `Passar para ${novoNome || 'esse vendedor'} as vendas deste cliente que estão sem vendedor ou no nome do administrador?
+
+` +
+        `• ${faturas.length} fatura(s)
+• ${orcs.length} orçamento(s)` +
+        (outras ? `
+
+${outras} fatura(s) de outros vendedores continuam como estão.` : '')
+      );
+      if (!ok) return;
+      const docs = [...faturas, ...orcs];
+      for (let i = 0; i < docs.length; i += 400) {
+        const b = writeBatch(db);
+        docs.slice(i, i + 400).forEach(d => b.update(d.ref, { vendedor_id: novoId, vendedor_nome: novoNome, updated_at: Timestamp.now() }));
+        await b.commit();
+      }
+      toast.success(`${faturas.length} fatura(s) e ${orcs.length} orçamento(s) passados para ${novoNome}.`);
+    } catch (e) {
+      console.error(e);
+      toast.error('Cliente salvo, mas não consegui passar as faturas para o vendedor.');
     }
   };
 
