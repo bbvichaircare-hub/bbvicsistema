@@ -11,7 +11,7 @@ import { toast } from 'sonner'
 import { Plus, Search, FileText, Eye, CheckCircle, Loader2, Trash2, MessageCircle, Ban } from 'lucide-react'
 import type { Invoice } from '@/types'
 import { buscaBate } from '@/lib/busca'
-import { faturaEstaAtrasada, valorEmAtraso, ehParcelada, aplicarPagamentoEmParcela, saldoFatura, recebidoNoPeriodo, totalDevido } from '@/lib/faturas'
+import { faturaEstaAtrasada, valorEmAtraso, vencimentoEfetivo, ehParcelada, aplicarPagamentoEmParcela, saldoFatura, recebidoNoPeriodo, totalDevido } from '@/lib/faturas'
 
 const statusCls: Record<string, string> = {
   pago: 'bg-green-100 text-green-700',
@@ -667,7 +667,7 @@ export function Invoices() {
     const token = (inv as any).public_token || ''
     const invoiceUrl = token ? `${window.location.origin}/invoice/${token}` : ''
     const dataEnvio = new Date().toLocaleDateString('pt-BR')
-    const dataVenc = (() => { try { const d = (inv as any).data_vencimento; return d ? (d.toDate ? d.toDate() : new Date(d)).toLocaleDateString('pt-BR') : '' } catch { return '' } })()
+    const dataVenc = (() => { const d = vencimentoEfetivo(inv); return d ? d.toLocaleDateString('pt-BR') : '' })()
     const valorPago = (inv as any).valor_pago || 0
     const statusAtual = inv.status
     const parcelas: any[] = (inv as any).parcelas || []

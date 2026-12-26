@@ -77,6 +77,21 @@ function dataParcela(p: any): Date | null {
   return parseDataFlex(p.data_vencimento ?? p.data ?? p.vencimento ?? p.due_date)
 }
 
+/**
+ * Data de vencimento que vale para a fatura:
+ * - Parcelada: a data da próxima parcela em aberto (ou da última, se todas pagas).
+ * - Sem parcelas: a data de vencimento da fatura.
+ */
+export function vencimentoEfetivo(inv: any): Date | null {
+  if (ehParcelada(inv)) {
+    const datas = inv.parcelas.map((p: any) => ({ p, d: dataParcela(p) })).filter((x: any) => x.d)
+    const abertas = datas.filter((x: any) => x.p.status !== 'pago').sort((a: any, b: any) => a.d - b.d)
+    if (abertas.length) return abertas[0].d
+    if (datas.length) return datas.sort((a: any, b: any) => b.d - a.d)[0].d
+  }
+  return parseDataFlex(inv.data_vencimento ?? inv.vencimento ?? inv.due_date ?? inv.dataVencimento ?? inv.data_venc ?? inv.dueDate)
+}
+
 // Quanto falta pagar de uma parcela
 export function faltaNaParcela(p: any): number {
   if (p.status === 'pago') return 0
