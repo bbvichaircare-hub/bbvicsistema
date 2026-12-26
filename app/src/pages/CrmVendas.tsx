@@ -3,7 +3,7 @@
 // ============================================
 
 import { useEffect, useRef, useState } from 'react'
-import { collection, doc, getDocs, limit, query, writeBatch } from 'firebase/firestore'
+import { collection, doc, getDocs, limit, query, writeBatch, where, Timestamp, runTransaction } from 'firebase/firestore'
 import { toast } from 'sonner'
 import { Upload, X, Loader2 } from 'lucide-react'
 import { useAuth } from '@/contexts/AuthContext'
@@ -28,7 +28,11 @@ export function CrmVendas() {
   useEffect(() => {
     if (!user) return
     window.__bbvicCrm = criarPonteCrm({ uid: user.uid, nome: user.nome || '', admin: isAdmin })
-    setPronto(true)
+    // Admin: antes de abrir o CRM, manda para ele as faturas novas (o CRM processa ao abrir)
+    if (isAdmin) {
+      const limite = new Promise(res => setTimeout(res, 8000))
+      Promise.race([enviarVendasParaCrm().catch(e => console.error('sync CRM', e)), limite]).finally(() => setPronto(true))
+    } else setPronto(true)
     return () => { delete window.__bbvicCrm }
   }, [user?.uid, user?.nome, isAdmin])
 
@@ -46,6 +50,54 @@ export function CrmVendas() {
       </div>
     </div>
   )
+}
+
+// Vendas do sistema -> CRM, automático.
+// Junta as faturas criadas desde a última vez (por cliente) e deixa um "relatório de vendas"
+// pendente em crm_importacoes, no mesmo formato que o CRM já sabe processar: ao abrir,
+// ele atualiza última compra, histórico e campanha "recorrentes" de cada cliente.
+const INICIO_SYNC = '2026-12-16T00:00:00' // o último relatório importado no CRM ia até 15/12
+async function enviarVendasParaCrm() {
+  // CRM ainda vazio (dados antigos não importados): espera a importação para não duplicar clientes
+  if ((await getDocs(query(collection(db, 'crm_clientes'), limit(1)))).empty) return
+  const marca = doc(db, 'crm_config', 'sync_vendas')
+  const agora = new Date()
+  // Reserva o período numa transação (evita mandar a mesma venda duas vezes)
+  const desde: Date | null = await runTransaction(db, async t => {
+    const m = await t.get(marca)
+    const ate = m.exists() ? (m.data() as any).ate?.toDate?.() : new Date(INICIO_SYNC)
+    if (!ate || agora.getTime() - ate.getTime() < 5 * 60 * 1000) return null // no máximo a cada 5 min
+    t.set(marca, { ate: Timestamp.fromDate(agora) }, { merge: true })
+    return ate
+  })
+  if (!desde) return
+  const snap = await getDocs(query(collection(db, 'invoices'),
+    where('created_at', '>=', Timestamp.fromDate(desde)), where('created_at', '<', Timestamp.fromDate(agora))))
+  const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const N = (s: string) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+    .replace(/\*\*/g, ' ').replace(/[^A-Z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim()
+  const porCliente = new Map<string, any>()
+  for (const d of snap.docs) {
+    const f = d.data() as any
+    if (['cancelado', 'rascunho'].includes(f.status) || !f.cliente_nome) continue
+    const quando = (f.data_emissao?.toDate?.() || f.created_at?.toDate?.() || agora) as Date
+    const dia = ymd(quando)
+    const primeiro = String(f.vendedor_nome || '').trim().split(/\s+/)[0] || ''
+    const vend = primeiro ? primeiro.charAt(0).toUpperCase() + primeiro.slice(1).toLowerCase() : 'Julieth'
+    const k = N(f.cliente_nome)
+    const c = porCliente.get(k) || { nome: String(f.cliente_nome).trim(), norm: k, datas: [] as string[], fats: 0, total: 0, ultima: '', vend }
+    if (!c.datas.includes(dia)) c.datas.push(dia)
+    c.fats++; c.total = Math.round((c.total + (Number(f.total) || 0)) * 100) / 100
+    if (dia >= c.ultima) { c.ultima = dia; c.vend = vend }
+    porCliente.set(k, c)
+  }
+  if (!porCliente.size) return
+  const clientes = [...porCliente.values()].map(c => ({ ...c, datas: c.datas.sort() }))
+  const br = (d: Date) => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  await writeBatch(db).set(doc(db, 'crm_importacoes', 'auto_' + agora.getTime()), {
+    tipo: 'vendas', status: 'pendente', criado: ymd(agora), automatico: true,
+    periodo: `${br(desde)} a ${br(agora)}`, clientes,
+  }).commit()
 }
 
 // Só o administrador vê. Lê o arquivo .json com os dados do CRM antigo e grava
