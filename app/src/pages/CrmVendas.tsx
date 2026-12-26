@@ -54,37 +54,52 @@ export function CrmVendas() {
 }
 
 // Vendas do sistema -> CRM, automático.
-// Junta as faturas criadas desde a última vez (por cliente) e deixa um "relatório de vendas"
+// Junta as faturas ainda não enviadas (por cliente) e deixa um "relatório de vendas"
 // pendente em crm_importacoes, no mesmo formato que o CRM já sabe processar: ao abrir,
 // ele atualiza última compra, histórico e campanha "recorrentes" de cada cliente.
-const INICIO_SYNC = '2026-12-16T00:00:00' // o último relatório importado no CRM ia até 15/12
+const INICIO_SYNC = new Date('2026-12-16T00:00:00') // o último relatório importado no CRM ia até 15/12
+// O primeiro envio automático (26/12) não guardou a lista de faturas: o que foi criado antes disto já foi enviado
+const LEGADO_ATE = new Date('2026-12-26T04:47:51Z')
+const JANELA_DIAS = 45
 async function enviarVendasParaCrm() {
   // CRM ainda vazio (dados antigos não importados): espera a importação para não duplicar clientes
   if ((await getDocs(query(collection(db, 'crm_clientes'), limit(1)))).empty) return
   const marca = doc(db, 'crm_config', 'sync_vendas')
   const agora = new Date()
-  const lerMarca = (m: any): Date | null => m.exists() ? (m.data() as any).ate?.toDate?.() || null : new Date(INICIO_SYNC)
-  const desde = lerMarca(await getDoc(marca))
-  if (!desde || agora.getTime() - desde.getTime() < 5 * 60 * 1000) return // no máximo a cada 5 min
-  // Lê as faturas primeiro: se não conseguir ler, o período não é marcado como enviado
-  const snap = await getDocs(query(collection(db, 'invoices'),
-    where('created_at', '>=', Timestamp.fromDate(desde)), where('created_at', '<', Timestamp.fromDate(agora))))
-  // Reserva o período numa transação (se outra pessoa já mandou, não manda de novo)
+  const ultima = (m: any): number => m.exists() ? ((m.data() as any).ate?.toDate?.()?.getTime() || 0) : 0
+  const antes = ultima(await getDoc(marca))
+  if (agora.getTime() - antes < 5 * 60 * 1000) return // no máximo a cada 5 min
+  // Faturas dos últimos dias + as que já foram enviadas (cada envio guarda os IDs).
+  // Assim um rascunho que depois vira fatura enviada/paga também sobe.
+  const desde = new Date(Math.max(INICIO_SYNC.getTime(), agora.getTime() - JANELA_DIAS * 86400000))
+  const [snap, envios] = await Promise.all([
+    getDocs(query(collection(db, 'invoices'), where('created_at', '>=', Timestamp.fromDate(desde)))),
+    getDocs(query(collection(db, 'crm_importacoes'), where('automatico', '==', true))),
+  ])
+  const enviadas = new Set<string>()
+  envios.docs.forEach(d => ((d.data() as any).faturas || []).forEach((id: string) => enviadas.add(id)))
+  const novas = snap.docs.filter(d => {
+    const f = d.data() as any
+    if (['cancelado', 'rascunho'].includes(f.status) || !f.cliente_nome || enviadas.has(d.id)) return false
+    const criada = f.created_at?.toDate?.() as Date | undefined
+    return !!criada && criada >= LEGADO_ATE
+  })
+  // Reserva numa transação (se outra pessoa acabou de mandar, não manda de novo)
   const reservado = await runTransaction(db, async t => {
-    const atual = lerMarca(await t.get(marca))
-    if (!atual || atual.getTime() !== desde.getTime()) return false
+    if (ultima(await t.get(marca)) !== antes) return false
     t.set(marca, { ate: Timestamp.fromDate(agora) }, { merge: true })
     return true
   })
-  if (!reservado) return
+  if (!reservado || !novas.length) return
   const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
   const N = (s: string) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
     .replace(/\*\*/g, ' ').replace(/[^A-Z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim()
   const porCliente = new Map<string, any>()
-  for (const d of snap.docs) {
+  let primeira = agora
+  for (const d of novas) {
     const f = d.data() as any
-    if (['cancelado', 'rascunho'].includes(f.status) || !f.cliente_nome) continue
     const quando = (f.data_emissao?.toDate?.() || f.created_at?.toDate?.() || agora) as Date
+    if (quando < primeira) primeira = quando
     const dia = ymd(quando)
     const primeiro = String(f.vendedor_nome || '').trim().split(/\s+/)[0] || ''
     const vend = primeiro ? primeiro.charAt(0).toUpperCase() + primeiro.slice(1).toLowerCase() : 'Julieth'
@@ -95,12 +110,11 @@ async function enviarVendasParaCrm() {
     if (dia >= c.ultima) { c.ultima = dia; c.vend = vend }
     porCliente.set(k, c)
   }
-  if (!porCliente.size) return
   const clientes = [...porCliente.values()].map(c => ({ ...c, datas: c.datas.sort() }))
   const br = (d: Date) => d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
   await writeBatch(db).set(doc(db, 'crm_importacoes', 'auto_' + agora.getTime()), {
     tipo: 'vendas', status: 'pendente', criado: ymd(agora), automatico: true,
-    periodo: `${br(desde)} a ${br(agora)}`, clientes,
+    periodo: `${br(primeira)} a ${br(agora)}`, clientes, faturas: novas.map(d => d.id),
   }).commit()
 }
 

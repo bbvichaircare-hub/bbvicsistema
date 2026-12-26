@@ -157,11 +157,13 @@ service cloud.firestore {
       allow read: if isAdminOuAcessoTotal() || temRastreioTodas() ||
                     (isVendedor() && resource.data.vendedor_id == request.auth.uid);
 
-      // Criação: Vendedor só pode criar fatura para si mesmo
-      allow create: if isAuthenticated() && isUserActive() &&
+      // Criação: Admin cria para qualquer vendedor; vendedor só para si mesmo
+      allow create: if (isAdmin() &&
+                        request.resource.data.keys().hasAll(['numero', 'cliente_id', 'items', 'total', 'vendedor_id', 'status'])) ||
+                      (isAuthenticated() && isUserActive() &&
                       request.resource.data.vendedor_id == request.auth.uid &&
                       request.resource.data.keys().hasAll(['numero', 'cliente_id', 'items', 'total', 'vendedor_id', 'status']) &&
-                      request.resource.data.status in ['rascunho', 'enviado'];
+                      request.resource.data.status in ['rascunho', 'enviado']);
 
       // Atualização: Admin pode tudo, vendedor só as suas e não pode mudar vendedor_id
       // Vendedor NÃO pode editar vendas com status 'pago' ou 'cancelado'
@@ -188,11 +190,13 @@ service cloud.firestore {
       allow read: if isAdminOuAcessoTotal() ||
                     (isVendedor() && resource.data.vendedor_id == request.auth.uid);
 
-      // Criação: Vendedor só pode criar orçamento para si mesmo
-      allow create: if isAuthenticated() && isUserActive() &&
+      // Criação: Admin cria para qualquer vendedor; vendedor só para si mesmo
+      allow create: if (isAdmin() &&
+                        request.resource.data.keys().hasAll(['numero', 'cliente_id', 'items', 'total', 'vendedor_id', 'status'])) ||
+                      (isAuthenticated() && isUserActive() &&
                       request.resource.data.vendedor_id == request.auth.uid &&
                       request.resource.data.keys().hasAll(['numero', 'cliente_id', 'items', 'total', 'vendedor_id', 'status']) &&
-                      request.resource.data.status in ['rascunho', 'enviado'];
+                      request.resource.data.status in ['rascunho', 'enviado']);
 
       // Atualização: Admin pode tudo, vendedor só os seus e não pode mudar vendedor_id
       allow update: if isAdmin() ||
