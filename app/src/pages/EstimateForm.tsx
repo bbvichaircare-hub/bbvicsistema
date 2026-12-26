@@ -1,4 +1,5 @@
 ﻿import { useEffect, useState, useRef } from 'react'
+import { reescalarSeparar } from '@/lib/kitSeparar'
 import { useParams, useNavigate, useLocation } from 'react-router-dom'
 import { doc, getDoc, addDoc, updateDoc, collection, Timestamp, query, where } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
@@ -301,14 +302,19 @@ export function EstimateForm() {
       setProdutoModal(null);
       return;
     }
-    addItem(produtoModal, produtoModalQty, produtoModalObs, produtoModalPreco);
+    // Kit fixo: a observação do item lista o que separar (quantidade x kits vendidos)
+    const kitIt: any[] = Array.isArray((produtoModal as any).kit_itens) ? (produtoModal as any).kit_itens : [];
+    const separar = kitIt.length
+      ? 'Separar: ' + kitIt.map(k => `${(Number(k.quantidade) || 1) * produtoModalQty}x ${k.produto_nome}`).join(', ')
+      : '';
+    addItem(produtoModal, produtoModalQty, [separar, produtoModalObs].filter(Boolean).join(' · '), produtoModalPreco);
     setProdutoModal(null);
   };
 
   const updateQty = (tempId: string, qty: number) => {
     if (qty < 1) return
     if ((items.find(i => i.tempId === tempId) as any)?.kit_composicao) { toast.error('Oferta com escolha do cliente: remova o item e adicione de novo com a nova quantidade.'); return }
-    setItems(items.map(i => i.tempId === tempId ? { ...i, quantidade: qty, subtotal: qty * i.preco_unitario } : i))
+    setItems(items.map(i => i.tempId === tempId ? { ...i, quantidade: qty, subtotal: qty * i.preco_unitario, descricao: reescalarSeparar((i as any).descricao || '', i.quantidade, qty) } : i))
   }
 
   const updatePrice = (tempId: string, price: number) => {
