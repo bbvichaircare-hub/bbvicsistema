@@ -15,6 +15,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { Trash2, Search, X, Send, Save, ArrowLeft, Plus, Minus, FileDown, UserPlus, Truck, PackageCheck } from 'lucide-react';
 import { gerarPDFFatura } from '@/lib/pdfUtils';
 import type { Cliente, Produto, DocumentItem, Invoice } from '@/types';
+import { reescalarSeparar } from '@/lib/kitSeparar';
 import { parseDataFlex, realinharDatasParcelas, valorEmAtraso } from '@/lib/faturas';
 import { HistoricoPagamentos } from '@/components/HistoricoPagamentos';
 import { buscaBate } from '@/lib/busca';
@@ -401,7 +402,12 @@ export function InvoiceForm() {
       setProdutoModal(null);
       return;
     }
-    addItem(produtoModal, produtoModalQty, produtoModalObs, produtoModalPreco);
+    // Kit fixo: a observação do item lista o que separar (quantidade x kits vendidos)
+    const kitIt: any[] = Array.isArray((produtoModal as any).kit_itens) ? (produtoModal as any).kit_itens : [];
+    const separar = kitIt.length
+      ? 'Separar: ' + kitIt.map(k => `${(Number(k.quantidade) || 1) * produtoModalQty}x ${k.produto_nome}`).join(', ')
+      : '';
+    addItem(produtoModal, produtoModalQty, [separar, produtoModalObs].filter(Boolean).join(' · '), produtoModalPreco);
     setProdutoModal(null);
   };
 
@@ -411,7 +417,7 @@ export function InvoiceForm() {
     if (!window.confirm(`Tem certeza que deseja excluir este item da lista?\n\n${it?.quantidade ? it.quantidade + 'x ' : ''}${nome}`)) return
     setItems(items.filter(i => i.tempId !== tempId))
   };
-  const updateQty = (tempId: string, qty: number) => { if (qty < 1) return; if ((items.find(i => i.tempId === tempId) as any)?.kit_composicao) { toast.error('Oferta com escolha do cliente: remova o item e adicione de novo com a nova quantidade.'); return; } setItems(items.map(i => i.tempId === tempId ? { ...i, quantidade: qty, subtotal: qty * i.preco_unitario } : i)); };
+  const updateQty = (tempId: string, qty: number) => { if (qty < 1) return; if ((items.find(i => i.tempId === tempId) as any)?.kit_composicao) { toast.error('Oferta com escolha do cliente: remova o item e adicione de novo com a nova quantidade.'); return; } setItems(items.map(i => i.tempId === tempId ? { ...i, quantidade: qty, subtotal: qty * i.preco_unitario, descricao: reescalarSeparar(i.descricao || '', i.quantidade, qty) } : i)); };
   const updatePrice = (tempId: string, price: number) => { if (price < 0) return; setItems(items.map(i => i.tempId === tempId ? { ...i, preco_unitario: price, subtotal: i.quantidade * price } : i)); };
 
   const [markupAtual, setMarkupAtual] = useState(0); // % de markup já aplicado
