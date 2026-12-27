@@ -171,8 +171,9 @@ export function Compras() {
     const p = pendente.produto
     setItems(prev => {
       const ex = prev.find(i => i.produto_id === p.id)
-      if (ex) return prev.map(i => i.produto_id === p.id ? { ...i, quantidade: i.quantidade + qtd, preco_custo: custo, subtotal: (i.quantidade + qtd) * custo } : i)
-      return [...prev, { tempId: crypto.randomUUID(), produto_id: p.id, produto_nome: p.nome, quantidade: qtd, preco_custo: custo, subtotal: qtd * custo }]
+      // Item lançado vai para o topo da lista (fica visível ao lançar vários)
+      if (ex) return [{ ...ex, quantidade: ex.quantidade + qtd, preco_custo: custo, subtotal: (ex.quantidade + qtd) * custo }, ...prev.filter(i => i.produto_id !== p.id)]
+      return [{ tempId: crypto.randomUUID(), produto_id: p.id, produto_nome: p.nome, quantidade: qtd, preco_custo: custo, subtotal: qtd * custo }, ...prev]
     })
     setPendente(null)
     setTimeout(() => buscaRef.current?.focus(), 30)
