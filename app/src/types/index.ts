@@ -141,6 +141,7 @@ export interface User {
   crm_vendas?: boolean;
   crm_total?: boolean;
   rastreio_todas?: boolean; // registra envio/rastreio em qualquer fatura
+  editar_todos?: boolean; // edita clientes e faturas de qualquer vendedor
   permissoes?: Permissao[];
   created_at?: Date;
   updated_at?: Date;
