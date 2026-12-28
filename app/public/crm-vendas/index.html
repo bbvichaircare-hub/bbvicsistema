@@ -491,7 +491,7 @@ function ccCard(c,cid,cc,open){
 function openPanel(id,cid){
   sel=id; selCamp=cid||null; const c=byId.get(id); const p=$('#panel'); if(!c)return; p.classList.remove('closed');
   const cks=Object.keys(c.campanhas||{}).filter(k=>campById.has(k)).sort((a,b)=>(campById.get(a).ordem||99)-(campById.get(b).ordem||99));
-  const openCid=selCamp&&cks.includes(selCamp)?selCamp:(cks.length===1?cks[0]:null);
+  const openCid=selCamp&&cks.includes(selCamp)?selCamp:(cks.length===1?cks[0]:(cks.includes('recorrentes')?'recorrentes':(cks[0]||null)));
   const notIn=camps.filter(x=>x.ativa!==false&&!cks.includes(x.id));
   p.innerHTML=`<button class="close" id="pClose" aria-label="Fechar">Fechar</button>
    <h2>${esc(c.nome)}</h2><div class="sub">${esc(c.cidade||'Sem cidade')} · ${esc(c.segmento||'')}</div>
@@ -501,7 +501,7 @@ function openPanel(id,cid){
    <dt>Tipo</dt><dd><select id="pTipo"><option value="salao" ${c.tipo!=="consumidor"?"selected":""}>Salão / profissional</option><option value="consumidor" ${c.tipo==="consumidor"?"selected":""}>Consumidor final</option></select></dd>
    <dt>Responsável</dt><dd><select id="pResp" aria-label="Responsável"><option value="">Sem responsável</option>${team.map(n=>`<option ${c.responsavel===n?'selected':''}>${esc(n)}</option>`).join('')}</select></dd></dl>
    ${isCF(c)?(()=>{const m=MSGCF.replaceAll('{nome}',firstName(c.nome)||'');const wa=waLink(c.telefone,m);return `<div class="sec"><h3>Mensagem para consumidor final</h3><div class="msg" id="cfMsg">${esc(m)}</div><div class="actions">${wa?`<a class="wa" href="${wa}" target="_blank" rel="noopener" id="cfWa">Abrir no WhatsApp</a>`:'<span class="muted">Sem telefone no cadastro</span>'}<button id="cfCopy">Copiar</button><button id="cfSent">Marquei como enviada</button></div>${c.cfEnviada?`<p class="muted">Enviada em ${esc(fmtDT(c.cfEnviada))}</p>`:''}</div>`})():''}
-   <div class="sec"><h3>Campanhas</h3>${cks.map(k=>ccCard(c,k,c.campanhas[k],k===openCid)).join('')||'<p class="muted">Este cliente ainda não está em nenhuma campanha.</p>'}
+   <div class="sec"><h3>Campanhas</h3>${cks.length>1?'<p class="muted" style="margin:0 0 6px">Toque no nome da campanha para abrir e marcar o próximo contato dela.</p>':''}${cks.map(k=>ccCard(c,k,c.campanhas[k],k===openCid)).join('')||'<p class="muted">Este cliente ainda não está em nenhuma campanha.</p>'}
      ${notIn.length?`<div class="dates" style="margin-top:10px"><select id="pAddC" aria-label="Adicionar a campanha">${notIn.map(x=>`<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join('')}</select><button id="pAddBtn">Adicionar à campanha</button></div>`:''}</div>
    <div class="sec"><h3>Anotar a conversa</h3><div class="dates" style="margin-bottom:6px"><select id="pNoteC" aria-label="Campanha da anotação"><option value="">Geral</option>${cks.map(k=>`<option value="${esc(k)}" ${k===openCid?'selected':''}>${esc(cName(k))}</option>`).join('')}</select></div>
      <textarea id="pNote" placeholder="O que o cliente respondeu?"></textarea><div class="actions"><button class="primary" id="pSave">Salvar anotação</button></div>
