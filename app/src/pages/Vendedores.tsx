@@ -38,6 +38,7 @@ interface EditForm {
   crm_vendas: boolean
   crm_total: boolean
   rastreio_todas: boolean
+  editar_todos: boolean
 }
 const fmt = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
@@ -202,7 +203,7 @@ export function Vendedores() {
   const [form, setForm] = useState<FormData>(emptyForm)
   const [editForm, setEditForm] = useState<EditForm>({
     nome: '', telefone: '', email: '', comissao_percentual: 10,
-    role: 'vendedor', permissoes: [], ver_todos_clientes: false, crm_vendas: false, crm_total: false, rastreio_todas: false
+    role: 'vendedor', permissoes: [], ver_todos_clientes: false, crm_vendas: false, crm_total: false, rastreio_todas: false, editar_todos: false
   })
   const [showPwd, setShowPwd] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -294,6 +295,7 @@ export function Vendedores() {
         crm_vendas: editForm.crm_vendas,
         crm_total: editForm.crm_vendas && editForm.crm_total,
         rastreio_todas: editForm.rastreio_todas,
+        editar_todos: editForm.editar_todos,
       })
       setEditingUser(null)
       fetchVendedores()
@@ -360,6 +362,7 @@ export function Vendedores() {
       crm_vendas: v.crm_vendas === true,
       crm_total: (v as any).crm_total === true,
       rastreio_todas: v.rastreio_todas === true,
+      editar_todos: (v as any).editar_todos === true,
     })
     setEditingUser(v)
   }
@@ -843,6 +846,20 @@ export function Vendedores() {
                   className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${editForm.rastreio_todas ? 'bg-amber-600' : 'bg-gray-300'}`}
                 >
                   <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${editForm.rastreio_todas ? 'translate-x-6' : 'translate-x-1'}`} />
+                </button>
+              </div>
+              {/* Editar clientes e faturas de todos */}
+              <div className="flex items-center justify-between p-3 bg-sky-50 border border-sky-200 rounded-xl">
+                <div>
+                  <p className="text-sm font-medium text-sky-900">Editar clientes e faturas de todos</p>
+                  <p className="text-xs text-sky-700">Corrige cadastros de clientes e edita qualquer fatura (inclusive paga), de qualquer vendedor. Não troca o vendedor, não cancela nem exclui. Ligue junto com "Ver todos os clientes".</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditForm(f => ({ ...f, editar_todos: !f.editar_todos }))}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors ${editForm.editar_todos ? 'bg-sky-600' : 'bg-gray-300'}`}
+                >
+                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${editForm.editar_todos ? 'translate-x-6' : 'translate-x-1'}`} />
                 </button>
               </div>
               {/* CRM de Vendas */}

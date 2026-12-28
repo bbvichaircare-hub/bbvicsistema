@@ -142,7 +142,7 @@ export function InvoiceForm() {
   }, [isAdmin]);
 
   useEffect(() => {
-    if (!isAdmin && user?.uid) {
+    if (!isAdmin && user?.uid && !id) {
       setVendedorId(user.uid);
       setVendedorNome((user as any)?.nome || '');
     }
@@ -540,7 +540,7 @@ export function InvoiceForm() {
   };
   // Fatura de outra pessoa, aberta por quem tem só a permissão de rastreio:
   // pode marcar Enviado/Entregue (código UPS), mas não salvar itens/valores.
-  const somenteRastreio = isEditing && !isAdmin && (user as any)?.rastreio_todas === true
+  const somenteRastreio = isEditing && !isAdmin && (user as any)?.rastreio_todas === true && (user as any)?.editar_todos !== true
     && !!(invoiceRaw as any)?.vendedor_id && (invoiceRaw as any)?.vendedor_id !== user?.uid;
   const handleSave = () => comTrava(handleSaveInterno);
   const handleSaveInterno = async () => {

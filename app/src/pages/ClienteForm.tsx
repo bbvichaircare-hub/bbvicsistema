@@ -28,6 +28,7 @@ export function ClienteForm() {
   const [vendedores, setVendedores] = useState<VendedorOpt[]>([]);
   const [vendedorIdSelecionado, setVendedorIdSelecionado] = useState('');
   const [vendedorOriginal, setVendedorOriginal] = useState('');
+  const [vendedorNomeOriginal, setVendedorNomeOriginal] = useState('');
 
   const [formData, setFormData] = useState<Partial<Cliente>>({
     nome: '',
@@ -61,6 +62,7 @@ export function ClienteForm() {
         setFormData(data as Cliente);
         if (data.vendedor_id) setVendedorIdSelecionado(data.vendedor_id);
         setVendedorOriginal(data.vendedor_id || '');
+        setVendedorNomeOriginal(data.vendedor_nome || '');
       }
     } catch {
       toast.error('Erro ao carregar cliente');
@@ -113,12 +115,14 @@ export function ClienteForm() {
         return
       }
 
+      // Editando cliente de outra pessoa (permissão editar todos): mantém o vendedor original
+      const manterOriginal = !isAdmin && isEditing && !!vendedorOriginal && vendedorOriginal !== user?.uid
       const vendedorFinal = isAdmin && vendedorIdSelecionado
         ? vendedorIdSelecionado
-        : user?.uid;
+        : manterOriginal ? vendedorOriginal : user?.uid;
       const vendedorNomeFinal = isAdmin && vendedorIdSelecionado
         ? (vendedores.find(v => v.uid === vendedorIdSelecionado)?.nome || '')
-        : (user as any)?.nome;
+        : manterOriginal ? vendedorNomeOriginal : (user as any)?.nome;
 
       const clienteData = {
         ...formData,

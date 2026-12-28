@@ -63,6 +63,12 @@ service cloud.firestore {
     }
 
     // Valida se campos críticos não foram alterados indevidamente
+    // Permissão "Editar clientes e faturas de todos" (sem trocar o vendedor)
+    function temEditarTodos() {
+      return isUserActive() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('editar_todos', false) == true;
+    }
+
     function validarCamposCriticosInvoice() {
       // Não permite alterar vendedor_id após criação
       return resource.data.vendedor_id == request.resource.data.vendedor_id;
@@ -113,6 +119,7 @@ service cloud.firestore {
 
       // Atualização: Admin pode tudo, vendedor só os seus e não pode mudar vendedor_id
       allow update: if isAdmin() ||
+                      (temEditarTodos() && request.resource.data.vendedor_id == resource.data.vendedor_id) ||
                       (isVendedor() && resource.data.vendedor_id == request.auth.uid &&
                        request.resource.data.vendedor_id == resource.data.vendedor_id);
 
@@ -168,6 +175,8 @@ service cloud.firestore {
       // Atualização: Admin pode tudo, vendedor só as suas e não pode mudar vendedor_id
       // Vendedor NÃO pode editar vendas com status 'pago' ou 'cancelado'
       allow update: if isAdmin() ||
+                      // Editar todas: qualquer fatura (inclusive paga), sem trocar o vendedor
+                      (temEditarTodos() && validarCamposCriticosInvoice()) ||
                       // Rastreio: só os campos de envio/entrega, em qualquer fatura
                       (temRastreioTodas() &&
                        request.resource.data.diff(resource.data).affectedKeys()
