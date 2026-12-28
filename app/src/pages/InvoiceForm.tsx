@@ -369,7 +369,8 @@ export function InvoiceForm() {
     const desc = descontoTipo === 'valor'
       ? Math.min(parseFloat(descontoInput) || 0, sub)
       : (sub * (parseFloat(descontoInput) || 0)) / 100;
-    const tx = ((sub - desc) * (parseFloat(taxaInput) || 0)) / 100;
+    // Tax sobre o subtotal cheio: o desconto não reduz o tax
+    const tx = (sub * (parseFloat(taxaInput) || 0)) / 100;
     const envio = parseFloat(taxaEnvioInput) || 0;
     setSubtotal(sub); setDesconto(desc); setTaxa(tx); setTotal(sub - desc + tx + envio);
   };
