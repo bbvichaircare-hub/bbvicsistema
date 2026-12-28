@@ -111,7 +111,8 @@ export function EstimateForm() {
   const desconto = descontoTipo === 'valor'
     ? Math.min(parseFloat(descontoInput) || 0, subtotal)
     : subtotal * (parseFloat(descontoInput) || 0) / 100
-  const taxa = (subtotal - desconto) * (parseFloat(taxaInput) || 0) / 100
+  // Tax sobre o subtotal cheio: o desconto não reduz o tax
+  const taxa = subtotal * (parseFloat(taxaInput) || 0) / 100
   const taxaEnvio = parseFloat(taxaEnvioInput) || 0
   const total = subtotal - desconto + taxa + taxaEnvio
 
