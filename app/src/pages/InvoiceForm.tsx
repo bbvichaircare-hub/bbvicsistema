@@ -16,6 +16,7 @@ import { Trash2, Search, X, Send, Save, ArrowLeft, Plus, Minus, FileDown, UserPl
 import { gerarPDFFatura } from '@/lib/pdfUtils';
 import type { Cliente, Produto, DocumentItem, Invoice } from '@/types';
 import { reescalarSeparar } from '@/lib/kitSeparar';
+import { mostrarAvisoReajuste, AVISO_REAJUSTE_WHATS } from '@/lib/avisos';
 import { parseDataFlex, realinharDatasParcelas, valorEmAtraso } from '@/lib/faturas';
 import { HistoricoPagamentos } from '@/components/HistoricoPagamentos';
 import { buscaBate } from '@/lib/busca';
@@ -733,6 +734,7 @@ export function InvoiceForm() {
         .replace(/{DATA_ENVIO}/g, dataEnvio)
         .replace(/{LINK}/g, invoiceUrl)
         .replace(/{CONSULTOR}/g, vendedorNome || '')
+        + (Math.max(0, total - valorPago) > 0.005 && mostrarAvisoReajuste({ parcelas_ativo: parcelasAtivo, parcelas, data_vencimento: vencimentoParaSalvar(), data_emissao: dataEmissao || new Date() }) ? AVISO_REAJUSTE_WHATS : '')
         + squareMsg;
       const phone = cliente.telefone.replace(/\D/g, '');
       openWhatsApp(`https://wa.me/1${phone}?text=${encodeURIComponent(msg)}`);
@@ -1084,6 +1086,9 @@ export function InvoiceForm() {
               <input type="date" value={dataVencimento} onChange={e => { setDataVencimento(e.target.value); setPaymentTerms('Personalizado'); setParcelas(prev => realinharDatasParcelas(prev, e.target.value)); }} className="w-full px-3 py-2.5 rounded-xl border border-gray-200 text-gray-900 focus:outline-none focus:border-[#6F2738]" />
               {parcelasAtivo && parcelas.length > 0 && (
                 <p className="text-xs text-amber-700 mt-1">Fatura parcelada: vence pela data de cada parcela (em Parcelamento). Ao salvar, o vencimento da fatura fica {vencimentoParaSalvar() ? new Date(vencimentoParaSalvar() + 'T12:00:00').toLocaleDateString('pt-BR') : '—'} (última parcela).</p>
+              )}
+              {mostrarAvisoReajuste({ parcelas_ativo: parcelasAtivo, parcelas, data_vencimento: vencimentoParaSalvar(), data_emissao: dataEmissao || new Date() }) && (
+                <p className="text-xs text-red-700 mt-1">⚠️ O cliente verá na fatura (PDF, link e WhatsApp): "Pagamentos efetuados após a data de vencimento estarão sujeitos a reajuste."</p>
               )}
             </div>
 

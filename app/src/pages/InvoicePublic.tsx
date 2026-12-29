@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState } from 'react'
-import { AVISO_REAJUSTE_PT, AVISO_REAJUSTE_EN } from '@/lib/avisos'
+import { AVISO_REAJUSTE_PT, AVISO_REAJUSTE_EN, mostrarAvisoReajuste } from '@/lib/avisos'
 import { useParams } from 'react-router-dom'
 import { collection, query, where, getDocs, updateDoc, doc, increment, Timestamp, addDoc, getDoc } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
@@ -214,6 +214,9 @@ export function InvoicePublic() {
             <div>
               <p className="font-semibold text-yellow-800">Pagamento Pendente</p>
               {dataVenc && <p className="text-sm text-yellow-600">Vencimento: {dataVenc}</p>}
+              {!((invoice as any).parcelas_ativo && (invoice as any).parcelas?.length > 0) && mostrarAvisoReajuste(invoice) && (
+                <p className="mt-1 text-xs text-red-700">{AVISO_REAJUSTE_PT}<br /><span className="text-red-600/80">{AVISO_REAJUSTE_EN}</span></p>
+              )}
             </div>
           </div>
         )}

@@ -4,6 +4,7 @@ import { useAuth } from '@/contexts/AuthContext'
 import { collection, query, where, getDocs, updateDoc, doc, addDoc, Timestamp, getDoc, deleteDoc, deleteField, runTransaction } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
 import { useLiveCollection } from '@/lib/liveCollection'
+import { mostrarAvisoReajuste, AVISO_REAJUSTE_WHATS } from '@/lib/avisos'
 import { movimentarEstoqueItens } from '@/lib/estoque'
 // kpiUtils usado via faturaAtrasada local (mais abrangente)
 import { formatCurrency } from '@/lib/utils'
@@ -705,6 +706,7 @@ export function Invoices() {
       .replace(/{VENCIMENTO}/g, dataVenc)
       .replace(/{DATA_ENVIO}/g, dataEnvio)
       .replace(/{LINK}/g, invoiceUrl)
+      + (statusAtual !== 'pago' && mostrarAvisoReajuste(inv) ? AVISO_REAJUSTE_WHATS : '')
       + (squareLink ? `\n\n💳 Pague agora: ${squareLink}` : '')
     const url = `https://wa.me/1${phone}?text=${encodeURIComponent(msg)}`
     const a = document.createElement('a')
