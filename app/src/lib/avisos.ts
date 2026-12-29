@@ -1,6 +1,8 @@
 // Aviso de reajuste: faturas parceladas ou com vencimento depois da data da fatura (PDF e página do link)
 export const AVISO_REAJUSTE_PT = 'Pagamentos efetuados após a data de vencimento estarão sujeitos a reajuste.'
 export const AVISO_REAJUSTE_EN = 'Payments made after the due date will be subject to adjustment.'
+// Linha acrescentada à mensagem de WhatsApp da fatura
+export const AVISO_REAJUSTE_WHATS = '\n\n⚠️ *Atenção à data de vencimento:* pagamentos efetuados após o vencimento estarão sujeitos a reajuste.'
 
 function dia(v: any): string {
   if (!v) return ''
