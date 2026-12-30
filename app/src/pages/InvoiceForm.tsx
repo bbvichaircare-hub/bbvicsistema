@@ -810,7 +810,7 @@ export function InvoiceForm() {
   );
 
   const filteredClientes = clientes.filter(c => c.nome.toLowerCase().includes(searchCliente.toLowerCase()) || (c.telefone && c.telefone.includes(searchCliente)));
-  const filteredProdutos = produtos.filter(p => buscaBate(searchProduto, p.nome, p.descricao, (p as any).codigo));
+  const filteredProdutos = produtos.filter(p => (p as any).ativo !== false && buscaBate(searchProduto, p.nome, p.descricao, (p as any).codigo));
   const depositAmt = parseFloat(depositValue) || 0;
   const balanceDue = total - depositAmt;
 

@@ -264,7 +264,7 @@ export function EstimateForm() {
   }
 
   const clientesFiltrados = clientes.filter(c => c.nome.toLowerCase().includes(searchCliente.toLowerCase())).slice(0, 8)
-  const filteredProdutos = produtos.filter(p => buscaBate(searchProduto, p.nome, p.descricao, (p as any).codigo));
+  const filteredProdutos = produtos.filter(p => (p as any).ativo !== false && buscaBate(searchProduto, p.nome, p.descricao, (p as any).codigo));
 
   const addItem = (produto: Produto, qty = 1, obs = '', precoCustom?: number, kitComposicao?: any[]) => {
     const preco = precoCustom !== undefined ? precoCustom : produto.preco_venda;
