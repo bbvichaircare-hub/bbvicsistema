@@ -6,6 +6,7 @@ import { db } from '@/lib/firebase'
 import { useLiveCollection } from '@/lib/liveCollection'
 import { mostrarAvisoReajuste, AVISO_REAJUSTE_WHATS } from '@/lib/avisos'
 import { movimentarEstoqueItens } from '@/lib/estoque'
+import { acharBaixasDuplicadas, corrigirBaixaDuplicada, type Duplicada } from '@/lib/baixaDuplicada'
 // kpiUtils usado via faturaAtrasada local (mais abrangente)
 import { formatCurrency } from '@/lib/utils'
 import { toast } from 'sonner'
@@ -134,6 +135,26 @@ export function Invoices() {
   // Orçamento aprovado pelo link do cliente gera a fatura sem login, então não
   // consegue mexer no estoque. Quando alguém da equipe (admin ou o vendedor da
   // fatura) abre a lista, a baixa é feita aqui, uma única vez (trava na fatura).
+  // Faturas com estoque baixado duas vezes (conversão + baixa automática ao mesmo tempo)
+  const [duplicadas, setDuplicadas] = useState<Duplicada[]>([])
+  const [corrigindoDup, setCorrigindoDup] = useState(false)
+  useEffect(() => {
+    if (!isAdmin) return
+    acharBaixasDuplicadas().then(setDuplicadas).catch(e => console.error('Baixas duplicadas:', e))
+  }, [isAdmin])
+  const corrigirDuplicadas = async () => {
+    if (corrigindoDup) return
+    const linhas = duplicadas.map(d => `• ${d.numero}${d.cliente ? ` (${d.cliente})` : ''}: ${d.itens.map(i => `${i.quantidade}x ${i.produto_nome}`).join(', ')}`).join('\n')
+    if (!confirm(`Devolver ao estoque a baixa repetida destas faturas?\n\n${linhas}`)) return
+    setCorrigindoDup(true)
+    try {
+      for (const d of duplicadas) await corrigirBaixaDuplicada(d)
+      toast.success('Estoque corrigido! A baixa repetida foi devolvida.')
+      setDuplicadas(await acharBaixasDuplicadas())
+    } catch (e) { console.error(e); toast.error('Erro ao corrigir o estoque') }
+    finally { setCorrigindoDup(false) }
+  }
+
   const baixasTentadas = useRef(new Set<string>())
   useEffect(() => {
     if (live.loading || !user) return
@@ -720,6 +741,19 @@ export function Invoices() {
 
   return (
     <div className="space-y-5">
+      {isAdmin && duplicadas.length > 0 && (
+        <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="flex-1 text-sm text-amber-900">
+            <p className="font-semibold">Estoque baixado duas vezes em {duplicadas.length} fatura(s)</p>
+            <p className="text-amber-800 text-xs mt-1">{duplicadas.map(d => `${d.numero}${d.cliente ? ` (${d.cliente})` : ''}: ${d.itens.map(i => `${i.quantidade}x ${i.produto_nome}`).join(', ')}`).join(' · ')}</p>
+          </div>
+          <button onClick={corrigirDuplicadas} disabled={corrigindoDup}
+            className="px-4 py-2 rounded-lg bg-amber-600 text-white text-sm font-medium hover:bg-amber-700 disabled:opacity-60 flex items-center gap-2">
+            {corrigindoDup && <Loader2 className="w-4 h-4 animate-spin" />} Devolver ao estoque
+          </button>
+        </div>
+      )}
+
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
