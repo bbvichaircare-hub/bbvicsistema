@@ -5,7 +5,7 @@ import { doc, getDoc, addDoc, updateDoc, collection, Timestamp, query, where } f
 import { db } from '@/lib/firebase'
 import { obterLista } from '@/lib/liveCollection'
 import { KitEscolhaPicker, ehOfertaEscolha, totalNecessario, composicaoParaItem, textoComposicao } from '@/components/KitEscolhaPicker'
-import { baixarEstoqueFatura, conferirEstoqueAntesDeVender } from '@/lib/estoque'
+import { movimentarEstoqueItens, conferirEstoqueAntesDeVender } from '@/lib/estoque'
 import { formatCurrency } from '@/lib/utils'
 import { useAuth } from '@/contexts/AuthContext'
 import { toast } from 'sonner'
@@ -530,11 +530,18 @@ export function EstimateForm() {
         public_token: uuidv4(),
         visualizado: false, visualizado_count: 0,
         estimate_origem: id || '',
+        // Já nasce marcada: a baixa é feita aqui mesmo. Sem isso, a baixa automática
+        // da lista de Faturas pegava a fatura no meio do caminho e baixava de novo.
+        estoque_baixado: true,
+        estoque_baixado_em: Timestamp.now(),
         created_at: Timestamp.now(),
       })
       if (id) await updateDoc(doc(db, 'estimates', id), { status: 'aprovado', invoice_gerado: invoiceNumero })
       // Baixa de estoque (desmembra kits)
-      try { await baixarEstoqueFatura(novaFaturaRef.id, items, `Conversão orçamento → fatura ${invoiceNumero}${(cliente?.nome || '').trim() ? ` (${(cliente?.nome || '').trim().split(/\s+/)[0]})` : ''}`) } catch(e) { console.error('Erro deducao estoque:', e) }
+      try {
+        const r = await movimentarEstoqueItens(items, -1, `Conversão orçamento → fatura ${invoiceNumero}${(cliente?.nome || '').trim() ? ` (${(cliente?.nome || '').trim().split(/\s+/)[0]})` : ''}`)
+        if (r.ok === 0 && r.falhas > 0) await updateDoc(novaFaturaRef, { estoque_baixado: false }).catch(() => {})
+      } catch(e) { console.error('Erro deducao estoque:', e); await updateDoc(novaFaturaRef, { estoque_baixado: false }).catch(() => {}) }
       toast.success(`Fatura ${invoiceNumero} criada!`)
       navigate('/invoices')
     } catch { toast.error('Erro ao converter') } finally { setSaving(false) }
