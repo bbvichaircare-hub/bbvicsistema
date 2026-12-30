@@ -135,7 +135,7 @@ export function Consignacao() {
   const produtosFiltradosEntrega = useMemo(() => {
     if (!searchProdutoEntrega.trim()) return []
     const s = searchProdutoEntrega.toLowerCase()
-    return produtos.filter(p => buscaBate(s, p.nome, (p as any).codigo) && !entregaItens.some(i => i.produto_id === p.id)).slice(0, 8)
+    return produtos.filter(p => (p as any).ativo !== false && buscaBate(s, p.nome, (p as any).codigo) && !entregaItens.some(i => i.produto_id === p.id)).slice(0, 8)
   }, [produtos, searchProdutoEntrega, entregaItens])
 
   const abrirModalEntrega = (clientePreSelecionado?: Cliente) => {
