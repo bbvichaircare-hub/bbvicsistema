@@ -6,6 +6,7 @@ import { db } from '@/lib/firebase'
 import { useLiveCollection } from '@/lib/liveCollection'
 import { mostrarAvisoReajuste, AVISO_REAJUSTE_WHATS } from '@/lib/avisos'
 import { movimentarEstoqueItens } from '@/lib/estoque'
+import { sincronizarPagamentosFatura } from '@/lib/pagamentos'
 import { acharBaixasDuplicadas, corrigirBaixaDuplicada, type Duplicada } from '@/lib/baixaDuplicada'
 // kpiUtils usado via faturaAtrasada local (mais abrangente)
 import { formatCurrency } from '@/lib/utils'
@@ -253,6 +254,7 @@ export function Invoices() {
         invoice_id: inv.id, cliente_nome: inv.cliente_nome, valor: inv.total,
         usuario_id: (inv as any).vendedor_id || '', lida: false, created_at: Timestamp.now(),
       }).catch(() => {})
+      if (user) sincronizarPagamentosFatura(inv.id, { ...inv, status: 'pago', valor_pago: totalDevido(inv), forma_pagamento_recebido: baixaFormaPgto, forma_pagamento_sub: baixaSubOpcao || null, data_pagamento: dataPgto }, user.uid, isAdmin).catch(() => {})
       setInvoices(prev => prev.map(i => i.id === inv.id ? { ...i, status: 'pago', data_pagamento: dataPgto, valor_pago: totalDevido(inv), ...(parcelasBaixa ? { parcelas: parcelasBaixa } : {}) } as any : i))
       setModalBaixa(null)
     } catch (e) { console.error(e); alert('Erro ao marcar como pago') }
@@ -352,6 +354,7 @@ export function Invoices() {
         updated_at: Timestamp.now(),
       })
 
+      if (user) sincronizarPagamentosFatura(inv.id, { ...inv, status: novoStatus, valor_pago: novoValor, data_pagamento: dataPgtoTs }, user.uid, isAdmin).catch(() => {})
       setInvoices(prev => prev.map(i => i.id === inv.id
         ? { ...i, status: novoStatus, valor_pago: novoValor, forma_pagamento_recebido: corrigirForma } as any
         : i
@@ -515,6 +518,7 @@ export function Invoices() {
         invoice_id: modalParcial.id, cliente_nome: modalParcial.cliente_nome,
         valor, usuario_id: (modalParcial as any).vendedor_id || '', lida: false, created_at: Timestamp.now(),
       }).catch(() => {})
+      if (user) sincronizarPagamentosFatura(modalParcial.id, { ...modalParcial, status: novoStatus, valor_pago: novoTotalPago, data_pagamento: dataParcial, forma_pagamento_recebido: parcialFormaPgto || '' }, user.uid, isAdmin).catch(() => {})
       setInvoices(prev => prev.map(i => i.id === modalParcial.id ? { ...i, status: novoStatus, valor_pago: novoTotalPago, data_pagamento: dataParcial, parcelas: novasParcelas, parcelas_ativo: parcelasAtivaNova } as any : i))
       setModalParcial(null)
       setValorParcial('')
@@ -673,6 +677,7 @@ export function Invoices() {
         usuario_id: (inv as any).vendedor_id || '', lida: false, created_at: Timestamp.now(),
       }).catch(() => {})
       const updatedInv = { ...inv, parcelas: novasParcelas, valor_pago: novoTotalPago, status: novoStatus, data_pagamento: dataPgto } as any
+      if (user) sincronizarPagamentosFatura(inv.id!, updatedInv, user.uid, isAdmin).catch(() => {})
       setInvoices(prev => prev.map(i => i.id === inv.id ? updatedInv : i))
       setModalParcelas(updatedInv)
       setPagandoParcelaIdx(null)
@@ -684,6 +689,8 @@ export function Invoices() {
   }
 
   const sendWAFatura = async (inv: Invoice) => {
+    // Leva as datas dos pagamentos para o link do cliente
+    if (user && Number((inv as any).valor_pago) > 0) sincronizarPagamentosFatura(inv.id!, inv, user.uid, isAdmin).catch(() => {})
     const phone = (inv.cliente_telefone || '').replace(/\D/g, '')
     if (!phone) { alert('Cliente sem telefone cadastrado'); return }
     const token = (inv as any).public_token || ''

@@ -53,6 +53,7 @@ interface PDFDoc {
   taxa_envio?: number; status?: string
   parcelas_ativo?: boolean; parcelas?: {numero: number; valor: number; data: string; status: string}[]
   valor_pago?: number
+  pagamentos?: { data: string; valor: number; forma?: string }[]
 }
 
 async function loadLogoBase64(url?: string): Promise<string | null> {
@@ -261,6 +262,22 @@ async function buildPDF(doc: PDFDoc, tipo: 'FATURA' | 'ORCAMENTO', empresa?: Emp
     pdf.text('Balance Due', totX, ty)
     pdf.text(fmt(Math.max(0, doc.total - doc.valor_pago)), R, ty, { align: 'right' })
     pdf.setTextColor(40, 40, 40)
+    // Datas e valores de cada pagamento recebido
+    const pgs = (doc.pagamentos || []).filter(p => p && p.valor)
+    if (pgs.length > 0) {
+      ty += 7
+      pdf.setFont('helvetica', 'bold'); pdf.setFontSize(8); pdf.setTextColor(40, 40, 40)
+      pdf.text('Payments Received', totX, ty); ty += 4.5
+      pdf.setFont('helvetica', 'normal'); pdf.setFontSize(7.5)
+      pgs.forEach(p => {
+        pdf.setTextColor(80, 80, 80)
+        const forma = clean(p.forma || '').trim()
+        pdf.text(`${fmtDate(p.data) || '-'}${forma ? '  ' + forma : ''}`, totX, ty)
+        pdf.setTextColor(34, 139, 34)
+        pdf.text(fmt(p.valor), R, ty, { align: 'right' }); ty += 4.2
+      })
+      ty -= 2
+    }
   }
 
   // ── INSTALLMENT SCHEDULE

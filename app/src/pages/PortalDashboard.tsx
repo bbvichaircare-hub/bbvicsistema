@@ -114,6 +114,10 @@ export function PortalDashboard() {
         observacoes: inv.observacoes || undefined,
         termos_condicoes: inv.termos_condicoes || undefined,
         vendedor_nome: inv.vendedor_nome || undefined,
+        deposit: inv.deposit > 0 ? inv.deposit : undefined,
+        taxa_envio: inv.taxa_envio > 0 ? inv.taxa_envio : undefined,
+        valor_pago: inv.valor_pago > 0 ? inv.valor_pago : undefined,
+        pagamentos: Array.isArray(inv.pagamentos_historico) ? inv.pagamentos_historico : undefined,
       })
     } catch (e) {
       console.error(e)
