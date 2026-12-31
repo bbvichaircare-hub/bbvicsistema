@@ -99,9 +99,9 @@ export function InvoicePublic() {
       addDoc(collection(db, 'notificacoes'), {
         tipo: 'pagamento_escolhido',
         titulo: metodo === 'cash' ? '💵 Pagamento em Cash' : metodo === 'square' ? '💳 Pagando via Square' : `📲 Pagando via ${METODO_LABEL[metodo]}`,
-        mensagem: `${invoice.cliente_nome} escolheu pagar a fatura ${invoice.numero} via ${METODO_LABEL[metodo]}. Valor: ${formatCurrency(invoice.total)}`,
+        mensagem: `${invoice.cliente_nome} escolheu pagar a fatura ${invoice.numero} via ${METODO_LABEL[metodo]}. Valor: ${formatCurrency(balanceDue > 0 ? balanceDue : invoice.total)}`,
         invoice_id: invoiceId, cliente_nome: invoice.cliente_nome,
-        metodo_pagamento: metodo, valor: invoice.total,
+        metodo_pagamento: metodo, valor: balanceDue > 0 ? balanceDue : invoice.total,
         usuario_id: (invoice as any).vendedor_id || '', lida: false, created_at: Timestamp.now(),
       }).catch(() => {})
 
@@ -160,7 +160,9 @@ export function InvoicePublic() {
 
   const isPaid = invoice.status === 'pago' || confirmado
   const depositAmt = (invoice as any).deposit || 0
-  const balanceDue = invoice.total - depositAmt
+  // Saldo a pagar: total menos adiantamento e o que já foi pago
+  const jaPago = Math.max(0, Number((invoice as any).valor_pago) || 0)
+  const balanceDue = Math.round(Math.max(0, invoice.total - depositAmt - jaPago) * 100) / 100
   const dataVenc = (invoice.data_vencimento as any)?.toDate ? (invoice.data_vencimento as any).toDate().toLocaleDateString('pt-BR') : invoice.data_vencimento
 
   const metodosAtivos: Metodo[] = [
@@ -391,9 +393,30 @@ export function InvoicePublic() {
             {depositAmt > 0 && (
               <>
                 <div className="flex justify-between text-green-600 text-sm"><span>Adiantamento</span><span>-{formatCurrency(depositAmt)}</span></div>
-                <div className="flex justify-between font-bold border-t pt-2"><span>Saldo Restante</span><span className="text-[#6F2738]">{formatCurrency(balanceDue)}</span></div>
+                <div className="flex justify-between font-bold border-t pt-2"><span>Saldo Restante</span><span className="text-[#6F2738]">{formatCurrency(Math.max(0, invoice.total - depositAmt))}</span></div>
               </>
             )}
+            {Number((invoice as any).valor_pago) > 0 && (() => {
+              const pgs: any[] = Array.isArray((invoice as any).pagamentos_historico) ? (invoice as any).pagamentos_historico.filter((p: any) => p && p.valor) : []
+              const dt = (v: string) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v || ''); return m ? `${m[2]}/${m[3]}/${m[1]}` : '—' }
+              return (
+                <div className="border-t border-gray-100 pt-3 space-y-1.5">
+                  {pgs.length > 0 && (
+                    <div className="rounded-xl bg-green-50 border border-green-100 p-3 space-y-1">
+                      <p className="text-xs font-semibold text-green-800">Pagamentos recebidos · Payments received</p>
+                      {pgs.map((p, i) => (
+                        <div key={i} className="flex justify-between text-xs text-gray-600">
+                          <span>{dt(p.data)}{p.forma ? ` · ${p.forma}` : ''}</span>
+                          <span className="font-semibold text-green-700">{formatCurrency(p.valor)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <div className="flex justify-between text-green-700 font-semibold"><span>Já pago · Already Paid</span><span>{formatCurrency((invoice as any).valor_pago)}</span></div>
+                  <div className="flex justify-between text-red-600 font-bold"><span>Saldo · Balance Due</span><span>{formatCurrency(balanceDue)}</span></div>
+                </div>
+              )
+            })()}
           </div>
         </div>
 

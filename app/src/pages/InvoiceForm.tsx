@@ -14,6 +14,7 @@ import { toast } from 'sonner';
 import { v4 as uuidv4 } from 'uuid';
 import { Trash2, Search, X, Send, Save, ArrowLeft, Plus, Minus, FileDown, UserPlus, Truck, PackageCheck } from 'lucide-react';
 import { gerarPDFFatura } from '@/lib/pdfUtils';
+import { sincronizarPagamentosFatura } from '@/lib/pagamentos';
 import type { Cliente, Produto, DocumentItem, Invoice } from '@/types';
 import { reescalarSeparar } from '@/lib/kitSeparar';
 import { mostrarAvisoReajuste, AVISO_REAJUSTE_WHATS } from '@/lib/avisos';
@@ -814,7 +815,12 @@ export function InvoiceForm() {
   const depositAmt = parseFloat(depositValue) || 0;
   const balanceDue = total - depositAmt;
 
-  const handleDownloadPDF = () => {
+  const handleDownloadPDF = async () => {
+    // Datas de cada pagamento recebido (também grava na fatura para o link do cliente)
+    let pagamentos: any[] | undefined
+    if (isEditing && id && valorPago > 0 && user) {
+      try { pagamentos = await sincronizarPagamentosFatura(id, invoiceRaw || {}, user.uid, isAdmin) } catch (e) { console.error('Pagamentos da fatura:', e); pagamentos = (invoiceRaw as any)?.pagamentos_historico }
+    }
     gerarPDFFatura({
       numero,
       cliente_nome: cliente?.nome || 'Cliente',
@@ -844,6 +850,7 @@ export function InvoiceForm() {
       parcelas_ativo: parcelasAtivo,
       parcelas: parcelasAtivo ? parcelas : undefined,
       valor_pago: valorPago > 0 ? valorPago : undefined,
+      pagamentos,
     });
   };
 
